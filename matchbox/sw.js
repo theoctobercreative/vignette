@@ -1,6 +1,6 @@
 // Keeps the app working offline. Bump VERSION whenever any file below changes,
 // otherwise installed copies keep the old one. Nothing you write is stored here.
-const VERSION = 'matchbox-3';
+const VERSION = 'matchbox-5';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'paper.png', 'paper-dark.png',
   'fonts/eb-garamond.woff2', 'fonts/eb-garamond-italic.woff2', 'fonts/im-fell-italic.woff2',
   'fonts/lexend-zetta.woff2', 'fonts/unifraktur.woff2', 'icon-180.png', 'icon-192.png', 'icon-512.png'];

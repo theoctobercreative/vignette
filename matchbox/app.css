@@ -49,9 +49,9 @@ button:active { transform: scale(.97); }
   display: flex; flex-direction: column; align-items: center; gap: 6px;
   font: 300 8px/1.4 var(--caps); letter-spacing: .12em; text-transform: uppercase;
 }
-#tabs button[aria-current="page"] { opacity: 1; background: rgba(238, 231, 224, .1); }
+#tabs button[aria-current="page"] { opacity: 1; background: var(--rail-on, rgba(238, 231, 224, .1)); }
 #tabs .keep { margin-top: auto; }
-#tabs .alert::after { content: ''; position: absolute; top: 9px; right: 22px; width: 9px; height: 9px; border-radius: 50%; background: #e6cbce; }
+#tabs .alert::after { content: ''; position: absolute; top: 9px; right: 22px; width: 9px; height: 9px; border-radius: 50%; background: var(--oxblood); }
 .icon { width: 30px; height: 30px; display: block; overflow: visible; }
 .icon * { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
@@ -201,4 +201,57 @@ dialog .caps { text-align: center; margin: 16px 0 8px; }
   dialog:focus { outline: none; }
   dialog::before { content: ''; display: block; width: 40px; height: 4px; border-radius: 4px; background: var(--line); margin: -12px auto 16px; }
   @keyframes sheet { from { transform: translateY(100%); } }
+}
+.prompt { background: var(--ground); border-radius: 16px; padding: 22px 20px; margin: 12px 0 14px; text-align: center; font: italic 23px/1.35 var(--ital); }
+dialog textarea.riff-answer { min-height: 84px; margin-bottom: 0; }
+.riffs li { align-items: flex-start; }
+
+/* ---------- Looks. "October" is everything above. The others are chosen in Keeping and are deliberately not the shop's brand. ---------- */
+html[data-look="plain"] {
+  --ground: #f6f5f2; --card: #ffffff; --ink: #1c1c1e; --soft: #6b6b70; --brass: #8a8a8f; --line: #e3e1dc;
+  --board: #1c1c1e; --on-board: #ffffff; --oxblood: #c4552d; --on-red: #ffffff;
+  --rail: #eceae5; --on-rail: #1c1c1e; --rail-brass: #8a8a8f; --rail-on: rgba(28, 28, 30, .08); --paper: none;
+  --sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif;
+  --body: var(--sans); --caps: var(--sans); --ital: var(--sans); --title: var(--sans);
+}
+html[data-look="garden"] {
+  --ground: #eef0e6; --card: #fbfaf3; --ink: #22301f; --soft: #56634f; --brass: #76846a; --line: #d0d6c2;
+  --board: #2f4a35; --on-board: #fbfaf3; --oxblood: #b8563f; --on-red: #fbfaf3;
+  --rail: #2f4a35; --on-rail: #eef0e6; --rail-brass: #b9c7a4; --rail-on: rgba(238, 240, 230, .12); --paper: none;
+  --sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif;
+  --serif: ui-serif, 'New York', 'Iowan Old Style', Georgia, serif;
+  --body: var(--serif); --caps: var(--sans); --ital: var(--serif); --title: var(--serif);
+}
+@media (prefers-color-scheme: dark) {
+  html[data-look="plain"] {
+    --ground: #1c1c1e; --card: #2c2c2e; --ink: #f2f2f7; --soft: #aeaeb2; --brass: #8e8e93; --line: #3a3a3c;
+    --board: #f2f2f7; --on-board: #1c1c1e; --oxblood: #ff9f5a; --on-red: #1c1c1e;
+    --rail: #141416; --on-rail: #f2f2f7; --rail-on: rgba(242, 242, 247, .1);
+  }
+  html[data-look="garden"] {
+    --ground: #1d2620; --card: #27332b; --ink: #e9eddc; --soft: #b4bfa6; --brass: #93a182; --line: #3a483d;
+    --board: #e9eddc; --on-board: #1d2620; --oxblood: #e39a80; --on-red: #1d2620;
+    --rail: #151c17; --on-rail: #e9eddc; --rail-on: rgba(233, 237, 220, .1);
+  }
+}
+html[data-look="plain"] body { font-size: 17px; line-height: 1.45; }
+html[data-look="garden"] body { font-size: 18px; }
+/* Plain labels in place of the wide tracked capitals. */
+html:not([data-look="october"]) :is(.btn, #strike button, .chip, .link) { font: 600 15px/1.3 var(--caps); letter-spacing: 0; text-transform: none; }
+html:not([data-look="october"]) :is(.chip, .link) { font-size: 14px; font-weight: 500; }
+html:not([data-look="october"]) :is(.eyebrow, .caps, h3, .tag, .band) { font: 600 11.5px/1.5 var(--caps); letter-spacing: .06em; text-transform: uppercase; }
+html:not([data-look="october"]) #tabs button { font: 500 10.5px/1.3 var(--caps); letter-spacing: 0; text-transform: none; }
+html:not([data-look="october"]) :is(h1, #tabs .mark, .clock, .doodle text) { font-weight: 700; letter-spacing: -.01em; }
+html:not([data-look="october"]) h1 { font-size: 32px; }
+html[data-look="plain"] :is(h2, .ital, textarea.title-field, #notice) { font-style: normal; }
+html[data-look="plain"] :is(h2, textarea.title-field) { font-weight: 650; font-size: 24px; letter-spacing: -.01em; }
+html[data-look="plain"] :is(.ital, #notice) { font-size: 16px; }
+html[data-look="plain"] :is(#spark, .field)::placeholder { font-style: normal; }
+html[data-look="plain"] .prompt { font-style: normal; font-weight: 600; font-size: 20px; }
+html[data-look="plain"] #pane { background-image: none; }
+html[data-look="garden"] #pane { background-image: none; }
+@media (max-width: 640px) {
+  html:not([data-look="october"]) #tabs button { font-size: 9.5px; }
+  html:not([data-look="october"]) h1 { font-size: 26px; }
+  html:not([data-look="october"]) .eyebrow { font-size: 10.5px; }
 }
