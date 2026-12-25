@@ -28,14 +28,37 @@ const fresh = () => ({
   v: 1, matches: [], candles: [],
   drawers: ['Writing', 'Drawing', 'The shop', 'Thryft', 'Home', 'Odd finds'],
   shop: { cap: 90, day: dayKey(), used: 0, borrowed: 0, running: null },
-  backedUp: null,
+  drawersMod: 0, shopMod: 0, dead: {}, backedUp: null,
 });
 let state = fresh();
 try { const raw = localStorage.getItem(KEY); if (raw) state = Object.assign(fresh(), JSON.parse(raw)); } catch { /* start fresh */ }
-function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(state)); }
-  catch { notice('This iPad is out of room. Save a copy from Keeping.'); }
+
+// Every record carries "mod", the moment it last changed, so two devices can tell whose copy is newer.
+// Rather than remembering to set it everywhere, save() compares each record with how it looked last time.
+const strip = r => { const { mod, ...rest } = r; return JSON.stringify(rest); };
+let snap = new Map(), snapDrawers = '', snapShop = '';
+function resnap() {
+  snap = new Map();
+  for (const r of [...state.matches, ...state.candles]) { if (!r.mod) r.mod = r.touched || r.lit || Date.now(); snap.set(r.id, strip(r)); }
+  snapDrawers = JSON.stringify(state.drawers); snapShop = JSON.stringify(state.shop);
 }
+function stamp() {
+  const now = Date.now(), seen = new Set();
+  for (const r of [...state.matches, ...state.candles]) {
+    seen.add(r.id);
+    const j = strip(r);
+    if (snap.get(r.id) !== j) { r.mod = now; snap.set(r.id, j); }
+  }
+  for (const id of [...snap.keys()]) if (!seen.has(id)) { state.dead[id] = now; snap.delete(id); }
+  if (JSON.stringify(state.drawers) !== snapDrawers) { state.drawersMod = now; snapDrawers = JSON.stringify(state.drawers); }
+  if (JSON.stringify(state.shop) !== snapShop) { state.shopMod = now; snapShop = JSON.stringify(state.shop); }
+}
+const write = () => {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); }
+  catch { notice('This device is out of room. Save a copy from Keeping.'); }
+};
+function save() { stamp(); write(); syncSoon(); }
+resnap();
 
 let db;
 const openDb = () => new Promise((ok, no) => {
@@ -57,8 +80,12 @@ async function photos(mode, work) {
   try { return await run(); } catch { db = null; return run(); }
 }
 const photoCache = new Map();
-async function getPhoto(id) {
-  if (!photoCache.has(id)) photoCache.set(id, await photos('readonly', s => s.get(id)).catch(() => null));
+async function getPhoto(id, localOnly) {
+  if (!photoCache.get(id)) {
+    let data = await photos('readonly', s => s.get(id)).catch(() => null);
+    if (!data && !localOnly && cfg.token) { data = await fetchPhoto(id).catch(() => null); if (data) await photos('readwrite', s => s.put(data, id)).catch(() => {}); }
+    photoCache.set(id, data || null);
+  }
   return photoCache.get(id);
 }
 const putPhoto = (id, data) => { photoCache.set(id, data); return photos('readwrite', s => s.put(data, id)); };
@@ -78,6 +105,122 @@ function shrink(file) {
     img.src = url;
   });
 }
+
+/* ---------- Sync: one private GitHub repo holds matchbox.json and a photos folder ---------- */
+const SYNC_KEY = KEY + '-sync', FILE = 'matchbox.json';
+let cfg = { token: '', repo: 'theoctobercreative/matchbox-data', last: 0 };
+try { Object.assign(cfg, JSON.parse(localStorage.getItem(SYNC_KEY) || '{}')); } catch { /* not set up */ }
+const saveCfg = () => localStorage.setItem(SYNC_KEY, JSON.stringify(cfg));
+const sync = { busy: false, again: false, error: '', timer: 0, stale: false };
+
+const b64 = text => { const b = new TextEncoder().encode(text); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = data => new TextDecoder().decode(Uint8Array.from(atob(data.replace(/\s/g, '')), c => c.charCodeAt(0)));
+function api(path, opts = {}) {
+  return fetch('https://api.github.com/repos/' + cfg.repo + path, { ...opts, cache: 'no-store',
+    headers: { Authorization: 'Bearer ' + cfg.token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' } });
+}
+class SyncError extends Error {}
+const check = r => {
+  if (r.status === 401) throw new SyncError('The access key stopped working. Make a new one on GitHub and paste it in.');
+  if (r.status === 403 || r.status === 404) throw new SyncError('The access key cannot reach ' + cfg.repo + '. Check that it has Contents set to Read and write for that repository.');
+  if (!r.ok) throw new Error('GitHub answered ' + r.status);
+  return r;
+};
+async function readFile(path) {
+  const r = await api('/contents/' + path);
+  if (r.status === 404 && (await r.clone().json().catch(() => ({}))).message !== 'Bad credentials') {
+    // A missing file is fine, a missing repository is not.
+    if (path === FILE) check(await api(''));
+    return null;
+  }
+  const j = await check(r).json();
+  // Files over 1 MB come back empty and have to be fetched as a blob.
+  const data = j.content ? j.content : (await check(await api('/git/blobs/' + j.sha)).json()).content;
+  return { sha: j.sha, data };
+}
+const writeFile = (path, data, sha, message) => api('/contents/' + path, { method: 'PUT', body: JSON.stringify({ message, content: data, ...(sha ? { sha } : {}) }) });
+
+const shared = () => ({ v: 1, matches: state.matches, candles: state.candles, drawers: state.drawers, drawersMod: state.drawersMod, shop: state.shop, shopMod: state.shopMod, dead: state.dead });
+// Folds another device's copy into this one. The newer version of each record wins. Returns true if anything here changed.
+function merge(theirs) {
+  let changed = false;
+  for (const [id, t] of Object.entries(theirs.dead || {})) if (!(state.dead[id] >= t)) { state.dead[id] = t; changed = true; }
+  for (const id of Object.keys(state.dead)) if (state.dead[id] < Date.now() - 180 * DAY) delete state.dead[id];
+  for (const kind of ['matches', 'candles']) {
+    const mine = new Map(state[kind].map(r => [r.id, r]));
+    for (const r of theirs[kind] || []) {
+      const have = mine.get(r.id);
+      if (have) { if ((r.mod || 0) > (have.mod || 0)) { for (const k of Object.keys(have)) delete have[k]; Object.assign(have, r); changed = true; } }
+      else if (!(state.dead[r.id] >= (r.mod || 0))) { state[kind].push(r); changed = true; }
+    }
+    const before = state[kind].length;
+    state[kind] = state[kind].filter(r => !(state.dead[r.id] >= (r.mod || 0)));
+    if (state[kind].length !== before) changed = true;
+  }
+  state.matches.sort((a, b) => b.made - a.made || (a.id < b.id ? -1 : 1));
+  state.candles.sort((a, b) => b.lit - a.lit || (a.id < b.id ? -1 : 1));
+  if ((theirs.drawersMod || 0) > (state.drawersMod || 0)) { state.drawers = theirs.drawers; state.drawersMod = theirs.drawersMod; changed = true; }
+  if ((theirs.shopMod || 0) > (state.shopMod || 0)) { state.shop = theirs.shop; state.shopMod = theirs.shopMod; changed = true; }
+  // Two devices may each have lit a candle while apart. The most recently lit one stays lit.
+  const burning = state.candles.filter(c => c.status === 'lit');
+  for (const c of burning.slice(1)) { c.status = 'mantel'; c.set = Date.now(); c.mod = Date.now(); changed = true; }
+  resnap();
+  return changed;
+}
+
+async function syncState() {
+  for (let tries = 0; tries < 3; tries++) {
+    const remote = await readFile(FILE);
+    if (remote && merge(JSON.parse(unb64(remote.data)))) { write(); sync.stale = true; }
+    const mine = JSON.stringify(shared());
+    if (remote && JSON.stringify(JSON.parse(unb64(remote.data))) === mine) return;
+    const r = await writeFile(FILE, b64(mine), remote && remote.sha, 'Matchbox sync');
+    if (r.status === 409 || r.status === 422) continue;   // the other device wrote first, so read again
+    check(r);
+    return;
+  }
+}
+async function syncPhotos() {
+  const want = state.matches.filter(m => m.photo).map(m => m.photo);
+  if (!want.length) return;
+  const r = await api('/contents/photos');
+  const there = new Set(r.status === 404 ? [] : (await check(r).json()).map(f => f.name));
+  for (const id of want) {
+    if (there.has(id + '.jpg')) continue;
+    const data = await getPhoto(id, true);
+    if (!data) continue;
+    const put = await writeFile('photos/' + id + '.jpg', data.split(',')[1], null, 'Matchbox photo');
+    if (put.status !== 422) check(put);   // 422 means it is already there
+  }
+}
+async function fetchPhoto(id) {
+  const f = await readFile('photos/' + id + '.jpg');
+  return f && 'data:image/jpeg;base64,' + f.data.replace(/\s/g, '');
+}
+async function syncNow() {
+  if (!cfg.token) return;
+  if (sync.busy) { sync.again = true; return; }
+  if (!navigator.onLine) { sync.error = 'offline'; return; }
+  sync.busy = true; clearTimeout(sync.timer);
+  try {
+    await syncState(); await syncPhotos();
+    cfg.last = Date.now(); saveCfg(); sync.error = '';
+  } catch (e) {
+    const first = !sync.error;
+    sync.error = e instanceof SyncError ? e.message : 'offline';
+    if (first && e instanceof SyncError) notice('Sync has stopped. Look in Keeping.');
+  }
+  sync.busy = false;
+  if (sync.stale) refresh();
+  if (sync.again) { sync.again = false; syncSoon(); }
+}
+function syncSoon() { if (!cfg.token) return; clearTimeout(sync.timer); sync.timer = setTimeout(syncNow, 3000); }
+// Redraw after another device's changes arrive, but never out from under a field being typed in.
+const typing = () => dialog.open || /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) && $('view').contains(document.activeElement);
+function refresh() { if (typing()) return; sync.stale = false; render(); }
+const syncLine = () => !cfg.token ? 'Off on this device.' : sync.error === 'offline' ? 'Waiting for a connection. Everything is safe here in the meantime.'
+  : sync.error ? sync.error : cfg.last ? 'On. Last synced ' + (Date.now() - cfg.last < 90e3 ? 'just now' : daysSince(cfg.last) ? ago(cfg.last)
+    : 'at ' + new Date(cfg.last).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })) + '.' : 'On. First sync is under way.';
 
 /* ---------- Doodles ---------- */
 const svg = (box, w, inner) => {
@@ -119,7 +262,7 @@ const dialog = $('dialog');
 function show(...kids) { dialog.replaceChildren(...kids.flat().filter(Boolean)); if (!dialog.open) dialog.showModal(); }
 function hide() { if (dialog.open) dialog.close(); }
 dialog.addEventListener('click', e => { if (e.target === dialog) hide(); });
-dialog.addEventListener('close', () => { dialog.replaceChildren(); render(); });
+dialog.addEventListener('close', () => { dialog.replaceChildren(); sync.stale = false; render(); });
 function ask(title, body, yes, no = 'Not now') {
   return new Promise(ok => {
     let answered = false;
@@ -410,9 +553,9 @@ function importAll() {
     let data;
     try { data = JSON.parse(await f.text()); if (data.app !== 'matchbox' || !data.state || !Array.isArray(data.state.matches)) throw 0; }
     catch { return notice('That is not a Matchbox copy.'); }
-    if (!await ask('Bring this copy back?', `It holds ${plural(data.state.matches.length, 'match', 'matches')} and ${plural(data.state.candles.length, 'candle')}, and replaces everything on this iPad.`, 'Replace')) return;
+    if (!await ask('Bring this copy back?', `It holds ${plural(data.state.matches.length, 'match', 'matches')} and ${plural(data.state.candles.length, 'candle')}, and replaces everything on this device.`, 'Replace')) return;
     for (const [id, src] of Object.entries(data.photos || {})) if (src) await putPhoto(id, src);
-    state = Object.assign(fresh(), data.state); save(); render(); notice('Everything is back.');
+    state = Object.assign(fresh(), data.state); snap = new Map(); save(); render(); notice('Everything is back.');
   };
   input.click();
 }
@@ -422,9 +565,35 @@ function keeping() {
   show(el('h2', { textContent: 'Keeping' }),
     el('p', { className: 'caps', textContent: 'Your drawers, separated by commas' }), drawers,
     el('p', { className: 'caps', style: 'margin-top:24px', textContent: 'A copy for safekeeping' }),
-    el('p', { className: 'small muted', style: 'text-align:center', textContent: 'Everything lives only on this iPad. Save a copy to Files now and then. '
+    el('p', { className: 'small muted', style: 'text-align:center', textContent: (cfg.token ? 'Sync keeps your devices matched. A copy in Files is still a good habit. ' : 'Everything lives only on this device. Save a copy to Files now and then. ')
       + (state.backedUp ? 'Last copy saved ' + ago(state.backedUp) + '.' : 'No copy saved yet.') }),
-    el('div', { className: 'row' }, btn('Save a copy', exportAll, 'btn quiet'), btn('Bring back a copy', importAll, 'btn quiet'), btn('Done', hide)));
+    el('div', { className: 'row' }, btn('Save a copy', exportAll, 'btn quiet'), btn('Bring back a copy', importAll, 'btn quiet')),
+    el('p', { className: 'caps', style: 'margin-top:24px', textContent: 'Sync between devices' }),
+    el('p', { className: 'small muted', style: 'text-align:center', textContent: syncLine() }),
+    cfg.token ? el('div', { className: 'row' },
+      btn('Sync now', async () => { await syncNow(); keeping(); }, 'btn quiet'),
+      btn('Copy the key', async () => { try { await navigator.clipboard.writeText(cfg.token); notice('Copied. Paste it into Matchbox on your other device.'); } catch { notice('Copying was blocked.'); } }, 'btn quiet'),
+      btn('Turn off here', async () => {
+        if (!await ask('Turn sync off on this device?', 'Nothing is deleted. This device just stops sending and receiving.', 'Turn off')) return keeping();
+        cfg.token = ''; cfg.last = 0; sync.error = ''; saveCfg(); keeping();
+      }, 'btn quiet'))
+    : syncSetup(),
+    el('div', { className: 'row' }, btn('Done', hide)));
+}
+function syncSetup() {
+  const key = el('input', { className: 'field', type: 'password', placeholder: 'Paste your access key', ariaLabel: 'Access key', autocomplete: 'off', style: 'text-align:center' });
+  const go = btn('Turn on sync', async () => {
+    const token = key.value.trim();
+    if (!token) return key.focus();
+    go.disabled = true; go.textContent = 'Checking';
+    cfg.token = token;
+    let ok = false;
+    try { check(await api('')); ok = true; }
+    catch (e) { notice(!(e instanceof SyncError) ? 'Could not reach GitHub. Try again when you are online.' : e.message.includes('stopped') ? 'GitHub did not accept that key. Copy it again and paste the whole thing.' : e.message); }
+    if (!ok) { cfg.token = ''; go.disabled = false; go.textContent = 'Turn on sync'; return; }
+    saveCfg(); await syncNow(); keeping();
+  });
+  return el('div', null, key, el('div', { className: 'row' }, go));
 }
 $('keeping').onclick = keeping;
 
@@ -445,9 +614,13 @@ setInterval(() => {
   const c = $('clock'); if (c) c.textContent = clock(now.left);
   const t = $('tabs').lastChild; if (t) t.textContent = 'Open · ' + clock(now.left);
 }, 15000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (!typing()) render(); } syncNow(); });
+addEventListener('online', syncNow);
+$('view').addEventListener('focusout', () => setTimeout(() => { if (sync.stale) refresh(); }, 80));
+setInterval(() => { if (!document.hidden) syncNow(); }, 120e3);
 
 render();
+syncNow();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
