@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Matchbox</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Catch every spark. Burn one candle at a time.">
+<meta name="theme-color" content="#eee7e0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#323031" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Matchbox">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<svg class="defs" aria-hidden="true" width="0" height="0">
+  <filter id="wob" x="-10%" y="-10%" width="120%" height="120%">
+    <feTurbulence type="fractalNoise" baseFrequency="0.04" numOctaves="2" seed="7" result="n"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="3.2" xChannelSelector="R" yChannelSelector="G"/>
+  </filter>
+</svg>
+<div id="app">
+  <header>
+    <button id="keeping" type="button">Keeping</button>
+    <p class="eyebrow" id="eyebrow"></p>
+    <h1>Matchbox</h1>
+    <p class="sub"><span id="sub"></span></p>
+    <form id="strike" autocomplete="off">
+      <input id="spark" type="text" placeholder="Catch a spark before it goes" aria-label="Catch a spark" enterkeyhint="done" autocapitalize="sentences">
+      <button type="submit">Strike</button>
+    </form>
+  </header>
+  <main id="view"></main>
+  <nav id="tabs" aria-label="Rooms"></nav>
+  <p id="notice" role="status" hidden></p>
+</div>
+<dialog id="dialog"></dialog>
+<input id="photo" type="file" accept="image/*" hidden>
+<input id="file" type="file" accept=".json,application/json" hidden>
+<script src="app.js"></script>
+</body>
+</html>
