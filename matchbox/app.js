@@ -229,6 +229,14 @@ const svg = (box, w, inner) => {
 };
 const HOLDER = '<path d="M45 68c8-2 24-1 31 0l1 60c-10 2-24 2-33 0z"/><path d="M53 69c0 9 4 11 3 18"/>'
   + '<path d="M29 130c16-4 47-4 63 0-2 12-18 16-32 16s-29-4-31-16z"/><path d="M92 132c12-4 14 10 0 8"/>';
+const icon = inner => { const t = el('template', { innerHTML: `<svg class="icon" viewBox="0 0 32 32" aria-hidden="true"><g filter="url(#wob2)">${inner}</g></svg>` }); return t.content.firstChild; };
+const ICON = {
+  candle: '<path d="M16 4c-3 4-3 7 0 8 3-1 3-4 0-8z"/><path d="M16 12v2"/><path d="M12 14.5c3-.5 5-.5 8 0v11c-3 .5-5 .5-8 0z"/><path d="M7 27c6-1 12-1 18 0"/>',
+  box: '<path d="M3 11c6-.5 12-.5 18 0v11c-6 .5-12 .5-18 0z"/><path d="M21 13h8v7h-8"/><path d="M24 13v7M27 13v7"/><ellipse cx="12" cy="16.5" rx="5" ry="2.6"/>',
+  mantel: '<path d="M3 19c9-.6 17-.6 26 0"/><path d="M6 19v9M26 19v9"/><path d="M10 19v-8M10 9c-1-2 1-3 0-5"/><path d="M17 19v-5M22 19v-10M22 7c-1-1.5 1-2.5 0-4"/>',
+  shop: '<path d="M16 4l-9 8M16 4l9 8"/><path d="M4 12c8-.5 16-.5 24 0v12c-8 .6-16 .6-24 0z"/><path d="M10 18h12"/>',
+  keeping: '<circle cx="9" cy="16" r="5"/><path d="M14 16h15M24 16v5M28 16v4"/>',
+};
 const DOODLE = {
   lit: () => svg('0 0 120 150', 136, '<g class="flame"><path d="M60 20c-10 16-13 29 0 36 13-7 10-21 0-36z"/><path d="M60 40c-3 5-3 9 0 11"/></g>'
     + '<path d="M60 57v10"/><path d="M38 30l-7-6M82 30l7-6M33 46h-9M87 46h9"/>' + HOLDER),
@@ -259,7 +267,12 @@ function notice(text) {
 
 /* ---------- Dialogs ---------- */
 const dialog = $('dialog');
-function show(...kids) { dialog.replaceChildren(...kids.flat().filter(Boolean)); if (!dialog.open) dialog.showModal(); }
+function show(...kids) {
+  dialog.replaceChildren(...kids.flat().filter(Boolean));
+  if (dialog.open) return;
+  dialog.showModal();
+  dialog.focus();   // otherwise the first field takes focus and the keyboard jumps up over the sheet
+}
 function hide() { if (dialog.open) dialog.close(); }
 dialog.addEventListener('click', e => { if (e.target === dialog) hide(); });
 dialog.addEventListener('close', () => { dialog.replaceChildren(); sync.stale = false; render(); });
@@ -363,8 +376,7 @@ function pickPhoto(m, then) {
 
 /* ---------- Rooms ---------- */
 let tab = 'candle', drawer = null;
-const TABS = [['candle', 'The candle'], ['box', 'Matchbox'], ['mantel', 'Mantel'], ['shop', 'Shop hours']];
-const SUBS = { candle: 'one candle at a time', box: 'every spark, safely kept', mantel: 'resting, finished, and let go', shop: 'the shop keeps hours, and so do you' };
+const TABS = [['candle', 'The candle'], ['box', 'Matchbox'], ['mantel', 'The mantel'], ['shop', 'Shop hours']];
 
 function matchCard(m) {
   const card = el('button', { type: 'button', className: 'match' + (m.warm ? ' warm' : '') + (isCold(m) ? ' cold' : ''), onclick: () => openMatch(m) },
@@ -398,6 +410,7 @@ function candleRoom() {
         btn('Light it', () => light(m), 'link')))) : null));
     return out;
   }
+  const head = out.length;
   const today = dayKey(), sat = c.sat.includes(today);
   const dots = el('div', { className: 'days', title: 'The last two weeks' });
   for (let i = 13; i >= 0; i--) { const k = dayKey(Date.now() - i * DAY); dots.append(el('i', { className: (c.sat.includes(k) ? 'on' : '') + (i ? '' : ' today') })); }
@@ -441,6 +454,8 @@ function candleRoom() {
   for (const x of state.candles) for (const k of x.sat) if (daysSince(new Date(k + 'T12:00').getTime() + 4 * 36e5) < 7) { week.add(k); if (x.mine === true) mine.add(k); }
   if (week.size) out.push(el('p', { className: 'ital', style: 'text-align:center;margin-top:22px',
     textContent: `This week you sat with something on ${plural(week.size, 'day')}. ${mine.size ? plural(mine.size, 'was', 'were') + ' just for you.' : 'None of it was just for you yet.'}` }));
+  const [main, work, actions, tally] = out.splice(head);
+  out.push(el('div', { className: 'cols' }, el("div", null, main, actions, tally), work));
   return out;
 }
 
@@ -595,16 +610,19 @@ function syncSetup() {
   });
   return el('div', null, key, el('div', { className: 'row' }, go));
 }
-$('keeping').onclick = keeping;
 
 /* ---------- Render ---------- */
 function render() {
   if (dialog.open) return;
   const now = shopNow();
   $('eyebrow').textContent = new Date(Date.now() - 4 * 36e5).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
-  $('sub').textContent = SUBS[tab];
-  $('tabs').replaceChildren(...TABS.map(([id, label]) => el('button', { type: 'button', ariaCurrent: tab === id ? 'page' : null,
-    textContent: id === 'shop' && now.open ? 'Open · ' + clock(now.left) : label, onclick: () => { tab = id; render(); scrollTo(0, 0); } })));
+  $('room').textContent = TABS.find(t => t[0] === tab)[1];
+  const tabBtn = (id, label, onclick, cls) => el('button', { type: 'button', className: cls || '', ariaCurrent: tab === id ? 'page' : null, onclick },
+    icon(ICON[id]), el('span', { id: 'tab-' + id, textContent: label }));
+  $('tabs').replaceChildren(el('div', { className: 'mark', textContent: 'M', ariaHidden: 'true' }),
+    ...TABS.map(([id, label]) => tabBtn(id, id === 'shop' && now.open ? clock(now.left) + ' left' : label, () => { if (tab !== id) { tab = id; render(); $('view').scrollTop = 0; } })),
+    tabBtn('keeping', 'Keeping', keeping, 'keep' + (sync.error && sync.error !== 'offline' ? ' alert' : '')));
+  $('view').className = 'room-' + tab;
   $('view').replaceChildren(...({ candle: candleRoom, box: boxRoom, mantel: mantelRoom, shop: shopRoom })[tab]().filter(Boolean));
 }
 setInterval(() => {
@@ -612,7 +630,7 @@ setInterval(() => {
   if (was && !state.shop.running) return render();
   if (!now.open) return;
   const c = $('clock'); if (c) c.textContent = clock(now.left);
-  const t = $('tabs').lastChild; if (t) t.textContent = 'Open · ' + clock(now.left);
+  const t = $('tab-shop'); if (t) t.textContent = clock(now.left) + ' left';
 }, 15000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (!typing()) render(); } syncNow(); });
 addEventListener('online', syncNow);
