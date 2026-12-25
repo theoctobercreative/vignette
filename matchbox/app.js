@@ -28,14 +28,37 @@ const fresh = () => ({
   v: 1, matches: [], candles: [],
   drawers: ['Writing', 'Drawing', 'The shop', 'Thryft', 'Home', 'Odd finds'],
   shop: { cap: 90, day: dayKey(), used: 0, borrowed: 0, running: null },
-  backedUp: null,
+  drawersMod: 0, shopMod: 0, dead: {}, backedUp: null,
 });
 let state = fresh();
 try { const raw = localStorage.getItem(KEY); if (raw) state = Object.assign(fresh(), JSON.parse(raw)); } catch { /* start fresh */ }
-function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(state)); }
-  catch { notice('This iPad is out of room. Save a copy from Keeping.'); }
+
+// Every record carries "mod", the moment it last changed, so two devices can tell whose copy is newer.
+// Rather than remembering to set it everywhere, save() compares each record with how it looked last time.
+const strip = r => { const { mod, ...rest } = r; return JSON.stringify(rest); };
+let snap = new Map(), snapDrawers = '', snapShop = '';
+function resnap() {
+  snap = new Map();
+  for (const r of [...state.matches, ...state.candles]) { if (!r.mod) r.mod = r.touched || r.lit || Date.now(); snap.set(r.id, strip(r)); }
+  snapDrawers = JSON.stringify(state.drawers); snapShop = JSON.stringify(state.shop);
 }
+function stamp() {
+  const now = Date.now(), seen = new Set();
+  for (const r of [...state.matches, ...state.candles]) {
+    seen.add(r.id);
+    const j = strip(r);
+    if (snap.get(r.id) !== j) { r.mod = now; snap.set(r.id, j); }
+  }
+  for (const id of [...snap.keys()]) if (!seen.has(id)) { state.dead[id] = now; snap.delete(id); }
+  if (JSON.stringify(state.drawers) !== snapDrawers) { state.drawersMod = now; snapDrawers = JSON.stringify(state.drawers); }
+  if (JSON.stringify(state.shop) !== snapShop) { state.shopMod = now; snapShop = JSON.stringify(state.shop); }
+}
+const write = () => {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); }
+  catch { notice('This device is out of room. Save a copy from Keeping.'); }
+};
+function save() { stamp(); write(); syncSoon(); }
+resnap();
 
 let db;
 const openDb = () => new Promise((ok, no) => {
@@ -57,8 +80,12 @@ async function photos(mode, work) {
   try { return await run(); } catch { db = null; return run(); }
 }
 const photoCache = new Map();
-async function getPhoto(id) {
-  if (!photoCache.has(id)) photoCache.set(id, await photos('readonly', s => s.get(id)).catch(() => null));
+async function getPhoto(id, localOnly) {
+  if (!photoCache.get(id)) {
+    let data = await photos('readonly', s => s.get(id)).catch(() => null);
+    if (!data && !localOnly && cfg.token) { data = await fetchPhoto(id).catch(() => null); if (data) await photos('readwrite', s => s.put(data, id)).catch(() => {}); }
+    photoCache.set(id, data || null);
+  }
   return photoCache.get(id);
 }
 const putPhoto = (id, data) => { photoCache.set(id, data); return photos('readwrite', s => s.put(data, id)); };
@@ -79,6 +106,122 @@ function shrink(file) {
   });
 }
 
+/* ---------- Sync: one private GitHub repo holds matchbox.json and a photos folder ---------- */
+const SYNC_KEY = KEY + '-sync', FILE = 'matchbox.json';
+let cfg = { token: '', repo: 'theoctobercreative/matchbox-data', last: 0 };
+try { Object.assign(cfg, JSON.parse(localStorage.getItem(SYNC_KEY) || '{}')); } catch { /* not set up */ }
+const saveCfg = () => localStorage.setItem(SYNC_KEY, JSON.stringify(cfg));
+const sync = { busy: false, again: false, error: '', timer: 0, stale: false };
+
+const b64 = text => { const b = new TextEncoder().encode(text); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = data => new TextDecoder().decode(Uint8Array.from(atob(data.replace(/\s/g, '')), c => c.charCodeAt(0)));
+function api(path, opts = {}) {
+  return fetch('https://api.github.com/repos/' + cfg.repo + path, { ...opts, cache: 'no-store',
+    headers: { Authorization: 'Bearer ' + cfg.token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' } });
+}
+class SyncError extends Error {}
+const check = r => {
+  if (r.status === 401) throw new SyncError('The access key stopped working. Make a new one on GitHub and paste it in.');
+  if (r.status === 403 || r.status === 404) throw new SyncError('The access key cannot reach ' + cfg.repo + '. Check that it has Contents set to Read and write for that repository.');
+  if (!r.ok) throw new Error('GitHub answered ' + r.status);
+  return r;
+};
+async function readFile(path) {
+  const r = await api('/contents/' + path);
+  if (r.status === 404 && (await r.clone().json().catch(() => ({}))).message !== 'Bad credentials') {
+    // A missing file is fine, a missing repository is not.
+    if (path === FILE) check(await api(''));
+    return null;
+  }
+  const j = await check(r).json();
+  // Files over 1 MB come back empty and have to be fetched as a blob.
+  const data = j.content ? j.content : (await check(await api('/git/blobs/' + j.sha)).json()).content;
+  return { sha: j.sha, data };
+}
+const writeFile = (path, data, sha, message) => api('/contents/' + path, { method: 'PUT', body: JSON.stringify({ message, content: data, ...(sha ? { sha } : {}) }) });
+
+const shared = () => ({ v: 1, matches: state.matches, candles: state.candles, drawers: state.drawers, drawersMod: state.drawersMod, shop: state.shop, shopMod: state.shopMod, dead: state.dead });
+// Folds another device's copy into this one. The newer version of each record wins. Returns true if anything here changed.
+function merge(theirs) {
+  let changed = false;
+  for (const [id, t] of Object.entries(theirs.dead || {})) if (!(state.dead[id] >= t)) { state.dead[id] = t; changed = true; }
+  for (const id of Object.keys(state.dead)) if (state.dead[id] < Date.now() - 180 * DAY) delete state.dead[id];
+  for (const kind of ['matches', 'candles']) {
+    const mine = new Map(state[kind].map(r => [r.id, r]));
+    for (const r of theirs[kind] || []) {
+      const have = mine.get(r.id);
+      if (have) { if ((r.mod || 0) > (have.mod || 0)) { for (const k of Object.keys(have)) delete have[k]; Object.assign(have, r); changed = true; } }
+      else if (!(state.dead[r.id] >= (r.mod || 0))) { state[kind].push(r); changed = true; }
+    }
+    const before = state[kind].length;
+    state[kind] = state[kind].filter(r => !(state.dead[r.id] >= (r.mod || 0)));
+    if (state[kind].length !== before) changed = true;
+  }
+  state.matches.sort((a, b) => b.made - a.made || (a.id < b.id ? -1 : 1));
+  state.candles.sort((a, b) => b.lit - a.lit || (a.id < b.id ? -1 : 1));
+  if ((theirs.drawersMod || 0) > (state.drawersMod || 0)) { state.drawers = theirs.drawers; state.drawersMod = theirs.drawersMod; changed = true; }
+  if ((theirs.shopMod || 0) > (state.shopMod || 0)) { state.shop = theirs.shop; state.shopMod = theirs.shopMod; changed = true; }
+  // Two devices may each have lit a candle while apart. The most recently lit one stays lit.
+  const burning = state.candles.filter(c => c.status === 'lit');
+  for (const c of burning.slice(1)) { c.status = 'mantel'; c.set = Date.now(); c.mod = Date.now(); changed = true; }
+  resnap();
+  return changed;
+}
+
+async function syncState() {
+  for (let tries = 0; tries < 3; tries++) {
+    const remote = await readFile(FILE);
+    if (remote && merge(JSON.parse(unb64(remote.data)))) { write(); sync.stale = true; }
+    const mine = JSON.stringify(shared());
+    if (remote && JSON.stringify(JSON.parse(unb64(remote.data))) === mine) return;
+    const r = await writeFile(FILE, b64(mine), remote && remote.sha, 'Matchbox sync');
+    if (r.status === 409 || r.status === 422) continue;   // the other device wrote first, so read again
+    check(r);
+    return;
+  }
+}
+async function syncPhotos() {
+  const want = state.matches.filter(m => m.photo).map(m => m.photo);
+  if (!want.length) return;
+  const r = await api('/contents/photos');
+  const there = new Set(r.status === 404 ? [] : (await check(r).json()).map(f => f.name));
+  for (const id of want) {
+    if (there.has(id + '.jpg')) continue;
+    const data = await getPhoto(id, true);
+    if (!data) continue;
+    const put = await writeFile('photos/' + id + '.jpg', data.split(',')[1], null, 'Matchbox photo');
+    if (put.status !== 422) check(put);   // 422 means it is already there
+  }
+}
+async function fetchPhoto(id) {
+  const f = await readFile('photos/' + id + '.jpg');
+  return f && 'data:image/jpeg;base64,' + f.data.replace(/\s/g, '');
+}
+async function syncNow() {
+  if (!cfg.token) return;
+  if (sync.busy) { sync.again = true; return; }
+  if (!navigator.onLine) { sync.error = 'offline'; return; }
+  sync.busy = true; clearTimeout(sync.timer);
+  try {
+    await syncState(); await syncPhotos();
+    cfg.last = Date.now(); saveCfg(); sync.error = '';
+  } catch (e) {
+    const first = !sync.error;
+    sync.error = e instanceof SyncError ? e.message : 'offline';
+    if (first && e instanceof SyncError) notice('Sync has stopped. Look in Keeping.');
+  }
+  sync.busy = false;
+  if (sync.stale) refresh();
+  if (sync.again) { sync.again = false; syncSoon(); }
+}
+function syncSoon() { if (!cfg.token) return; clearTimeout(sync.timer); sync.timer = setTimeout(syncNow, 3000); }
+// Redraw after another device's changes arrive, but never out from under a field being typed in.
+const typing = () => dialog.open || /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) && $('view').contains(document.activeElement);
+function refresh() { if (typing()) return; sync.stale = false; render(); }
+const syncLine = () => !cfg.token ? 'Off on this device.' : sync.error === 'offline' ? 'Waiting for a connection. Everything is safe here in the meantime.'
+  : sync.error ? sync.error : cfg.last ? 'On. Last synced ' + (Date.now() - cfg.last < 90e3 ? 'just now' : daysSince(cfg.last) ? ago(cfg.last)
+    : 'at ' + new Date(cfg.last).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })) + '.' : 'On. First sync is under way.';
+
 /* ---------- Doodles ---------- */
 const svg = (box, w, inner) => {
   const t = el('template', { innerHTML: `<svg class="doodle" viewBox="${box}" width="${w}" aria-hidden="true"><g filter="url(#wob)">${inner}</g></svg>` });
@@ -86,6 +229,14 @@ const svg = (box, w, inner) => {
 };
 const HOLDER = '<path d="M45 68c8-2 24-1 31 0l1 60c-10 2-24 2-33 0z"/><path d="M53 69c0 9 4 11 3 18"/>'
   + '<path d="M29 130c16-4 47-4 63 0-2 12-18 16-32 16s-29-4-31-16z"/><path d="M92 132c12-4 14 10 0 8"/>';
+const icon = inner => { const t = el('template', { innerHTML: `<svg class="icon" viewBox="0 0 32 32" aria-hidden="true"><g filter="url(#wob2)">${inner}</g></svg>` }); return t.content.firstChild; };
+const ICON = {
+  candle: '<path d="M16 4c-3 4-3 7 0 8 3-1 3-4 0-8z"/><path d="M16 12v2"/><path d="M12 14.5c3-.5 5-.5 8 0v11c-3 .5-5 .5-8 0z"/><path d="M7 27c6-1 12-1 18 0"/>',
+  box: '<path d="M3 11c6-.5 12-.5 18 0v11c-6 .5-12 .5-18 0z"/><path d="M21 13h8v7h-8"/><path d="M24 13v7M27 13v7"/><ellipse cx="12" cy="16.5" rx="5" ry="2.6"/>',
+  mantel: '<path d="M3 19c9-.6 17-.6 26 0"/><path d="M6 19v9M26 19v9"/><path d="M10 19v-8M10 9c-1-2 1-3 0-5"/><path d="M17 19v-5M22 19v-10M22 7c-1-1.5 1-2.5 0-4"/>',
+  shop: '<path d="M16 4l-9 8M16 4l9 8"/><path d="M4 12c8-.5 16-.5 24 0v12c-8 .6-16 .6-24 0z"/><path d="M10 18h12"/>',
+  keeping: '<circle cx="9" cy="16" r="5"/><path d="M14 16h15M24 16v5M28 16v4"/>',
+};
 const DOODLE = {
   lit: () => svg('0 0 120 150', 136, '<g class="flame"><path d="M60 20c-10 16-13 29 0 36 13-7 10-21 0-36z"/><path d="M60 40c-3 5-3 9 0 11"/></g>'
     + '<path d="M60 57v10"/><path d="M38 30l-7-6M82 30l7-6M33 46h-9M87 46h9"/>' + HOLDER),
@@ -116,10 +267,15 @@ function notice(text) {
 
 /* ---------- Dialogs ---------- */
 const dialog = $('dialog');
-function show(...kids) { dialog.replaceChildren(...kids.flat().filter(Boolean)); if (!dialog.open) dialog.showModal(); }
+function show(...kids) {
+  dialog.replaceChildren(...kids.flat().filter(Boolean));
+  if (dialog.open) return;
+  dialog.showModal();
+  dialog.focus();   // otherwise the first field takes focus and the keyboard jumps up over the sheet
+}
 function hide() { if (dialog.open) dialog.close(); }
 dialog.addEventListener('click', e => { if (e.target === dialog) hide(); });
-dialog.addEventListener('close', () => { dialog.replaceChildren(); render(); });
+dialog.addEventListener('close', () => { dialog.replaceChildren(); sync.stale = false; render(); });
 function ask(title, body, yes, no = 'Not now') {
   return new Promise(ok => {
     let answered = false;
@@ -220,8 +376,7 @@ function pickPhoto(m, then) {
 
 /* ---------- Rooms ---------- */
 let tab = 'candle', drawer = null;
-const TABS = [['candle', 'The candle'], ['box', 'Matchbox'], ['mantel', 'Mantel'], ['shop', 'Shop hours']];
-const SUBS = { candle: 'one candle at a time', box: 'every spark, safely kept', mantel: 'resting, finished, and let go', shop: 'the shop keeps hours, and so do you' };
+const TABS = [['candle', 'The candle'], ['box', 'Matchbox'], ['mantel', 'The mantel'], ['shop', 'Shop hours']];
 
 function matchCard(m) {
   const card = el('button', { type: 'button', className: 'match' + (m.warm ? ' warm' : '') + (isCold(m) ? ' cold' : ''), onclick: () => openMatch(m) },
@@ -255,6 +410,7 @@ function candleRoom() {
         btn('Light it', () => light(m), 'link')))) : null));
     return out;
   }
+  const head = out.length;
   const today = dayKey(), sat = c.sat.includes(today);
   const dots = el('div', { className: 'days', title: 'The last two weeks' });
   for (let i = 13; i >= 0; i--) { const k = dayKey(Date.now() - i * DAY); dots.append(el('i', { className: (c.sat.includes(k) ? 'on' : '') + (i ? '' : ' today') })); }
@@ -298,6 +454,8 @@ function candleRoom() {
   for (const x of state.candles) for (const k of x.sat) if (daysSince(new Date(k + 'T12:00').getTime() + 4 * 36e5) < 7) { week.add(k); if (x.mine === true) mine.add(k); }
   if (week.size) out.push(el('p', { className: 'ital', style: 'text-align:center;margin-top:22px',
     textContent: `This week you sat with something on ${plural(week.size, 'day')}. ${mine.size ? plural(mine.size, 'was', 'were') + ' just for you.' : 'None of it was just for you yet.'}` }));
+  const [main, work, actions, tally] = out.splice(head);
+  out.push(el('div', { className: 'cols' }, el("div", null, main, actions, tally), work));
   return out;
 }
 
@@ -410,9 +568,9 @@ function importAll() {
     let data;
     try { data = JSON.parse(await f.text()); if (data.app !== 'matchbox' || !data.state || !Array.isArray(data.state.matches)) throw 0; }
     catch { return notice('That is not a Matchbox copy.'); }
-    if (!await ask('Bring this copy back?', `It holds ${plural(data.state.matches.length, 'match', 'matches')} and ${plural(data.state.candles.length, 'candle')}, and replaces everything on this iPad.`, 'Replace')) return;
+    if (!await ask('Bring this copy back?', `It holds ${plural(data.state.matches.length, 'match', 'matches')} and ${plural(data.state.candles.length, 'candle')}, and replaces everything on this device.`, 'Replace')) return;
     for (const [id, src] of Object.entries(data.photos || {})) if (src) await putPhoto(id, src);
-    state = Object.assign(fresh(), data.state); save(); render(); notice('Everything is back.');
+    state = Object.assign(fresh(), data.state); snap = new Map(); save(); render(); notice('Everything is back.');
   };
   input.click();
 }
@@ -422,20 +580,49 @@ function keeping() {
   show(el('h2', { textContent: 'Keeping' }),
     el('p', { className: 'caps', textContent: 'Your drawers, separated by commas' }), drawers,
     el('p', { className: 'caps', style: 'margin-top:24px', textContent: 'A copy for safekeeping' }),
-    el('p', { className: 'small muted', style: 'text-align:center', textContent: 'Everything lives only on this iPad. Save a copy to Files now and then. '
+    el('p', { className: 'small muted', style: 'text-align:center', textContent: (cfg.token ? 'Sync keeps your devices matched. A copy in Files is still a good habit. ' : 'Everything lives only on this device. Save a copy to Files now and then. ')
       + (state.backedUp ? 'Last copy saved ' + ago(state.backedUp) + '.' : 'No copy saved yet.') }),
-    el('div', { className: 'row' }, btn('Save a copy', exportAll, 'btn quiet'), btn('Bring back a copy', importAll, 'btn quiet'), btn('Done', hide)));
+    el('div', { className: 'row' }, btn('Save a copy', exportAll, 'btn quiet'), btn('Bring back a copy', importAll, 'btn quiet')),
+    el('p', { className: 'caps', style: 'margin-top:24px', textContent: 'Sync between devices' }),
+    el('p', { className: 'small muted', style: 'text-align:center', textContent: syncLine() }),
+    cfg.token ? el('div', { className: 'row' },
+      btn('Sync now', async () => { await syncNow(); keeping(); }, 'btn quiet'),
+      btn('Copy the key', async () => { try { await navigator.clipboard.writeText(cfg.token); notice('Copied. Paste it into Matchbox on your other device.'); } catch { notice('Copying was blocked.'); } }, 'btn quiet'),
+      btn('Turn off here', async () => {
+        if (!await ask('Turn sync off on this device?', 'Nothing is deleted. This device just stops sending and receiving.', 'Turn off')) return keeping();
+        cfg.token = ''; cfg.last = 0; sync.error = ''; saveCfg(); keeping();
+      }, 'btn quiet'))
+    : syncSetup(),
+    el('div', { className: 'row' }, btn('Done', hide)));
 }
-$('keeping').onclick = keeping;
+function syncSetup() {
+  const key = el('input', { className: 'field', type: 'password', placeholder: 'Paste your access key', ariaLabel: 'Access key', autocomplete: 'off', style: 'text-align:center' });
+  const go = btn('Turn on sync', async () => {
+    const token = key.value.trim();
+    if (!token) return key.focus();
+    go.disabled = true; go.textContent = 'Checking';
+    cfg.token = token;
+    let ok = false;
+    try { check(await api('')); ok = true; }
+    catch (e) { notice(!(e instanceof SyncError) ? 'Could not reach GitHub. Try again when you are online.' : e.message.includes('stopped') ? 'GitHub did not accept that key. Copy it again and paste the whole thing.' : e.message); }
+    if (!ok) { cfg.token = ''; go.disabled = false; go.textContent = 'Turn on sync'; return; }
+    saveCfg(); await syncNow(); keeping();
+  });
+  return el('div', null, key, el('div', { className: 'row' }, go));
+}
 
 /* ---------- Render ---------- */
 function render() {
   if (dialog.open) return;
   const now = shopNow();
   $('eyebrow').textContent = new Date(Date.now() - 4 * 36e5).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
-  $('sub').textContent = SUBS[tab];
-  $('tabs').replaceChildren(...TABS.map(([id, label]) => el('button', { type: 'button', ariaCurrent: tab === id ? 'page' : null,
-    textContent: id === 'shop' && now.open ? 'Open · ' + clock(now.left) : label, onclick: () => { tab = id; render(); scrollTo(0, 0); } })));
+  $('room').textContent = TABS.find(t => t[0] === tab)[1];
+  const tabBtn = (id, label, onclick, cls) => el('button', { type: 'button', className: cls || '', ariaCurrent: tab === id ? 'page' : null, onclick },
+    icon(ICON[id]), el('span', { id: 'tab-' + id, textContent: label }));
+  $('tabs').replaceChildren(el('div', { className: 'mark', textContent: 'M', ariaHidden: 'true' }),
+    ...TABS.map(([id, label]) => tabBtn(id, id === 'shop' && now.open ? clock(now.left) + ' left' : label, () => { if (tab !== id) { tab = id; render(); $('view').scrollTop = 0; } })),
+    tabBtn('keeping', 'Keeping', keeping, 'keep' + (sync.error && sync.error !== 'offline' ? ' alert' : '')));
+  $('view').className = 'room-' + tab;
   $('view').replaceChildren(...({ candle: candleRoom, box: boxRoom, mantel: mantelRoom, shop: shopRoom })[tab]().filter(Boolean));
 }
 setInterval(() => {
@@ -443,11 +630,15 @@ setInterval(() => {
   if (was && !state.shop.running) return render();
   if (!now.open) return;
   const c = $('clock'); if (c) c.textContent = clock(now.left);
-  const t = $('tabs').lastChild; if (t) t.textContent = 'Open · ' + clock(now.left);
+  const t = $('tab-shop'); if (t) t.textContent = clock(now.left) + ' left';
 }, 15000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (!typing()) render(); } syncNow(); });
+addEventListener('online', syncNow);
+$('view').addEventListener('focusout', () => setTimeout(() => { if (sync.stale) refresh(); }, 80));
+setInterval(() => { if (!document.hidden) syncNow(); }, 120e3);
 
 render();
+syncNow();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
