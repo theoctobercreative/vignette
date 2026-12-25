@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Typewriter</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="A quiet place to write.">
+<meta name="theme-color" content="#eee7e0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Typewriter">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="preload" href="fonts/courier-prime.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+  <main>
+    <textarea id="page" class="sheet" aria-label="Page" autocapitalize="sentences" autocorrect="on" spellcheck="false"></textarea>
+    <div id="mirror" class="sheet" aria-hidden="true"></div>
+  </main>
+  <button id="scrim" tabindex="-1" aria-label="Back to the page"></button>
+  <nav id="tabs" aria-label="Open pages" inert></nav>
+  <aside id="drawer" aria-label="Your writing" inert>
+    <input id="search" type="search" placeholder="Search everything" aria-label="Search everything" autocomplete="off">
+    <div id="list"></div>
+    <footer>
+      <p id="count"></p>
+      <div class="row">
+        <button id="new-project">New project</button>
+        <button id="settings">Settings</button>
+        <button id="backup">Back up</button>
+      </div>
+      <p id="backed"></p>
+    </footer>
+  </aside>
+  <button id="mark" aria-label="Show your writing" aria-expanded="false" aria-controls="drawer"><span></span><span></span></button>
+  <p id="notice" role="alert" hidden></p>
+</div>
+<dialog id="dialog"></dialog>
+<input id="file" type="file" accept=".json,.txt,.md,application/json,text/plain" multiple hidden>
+<script src="app.js"></script>
+</body>
+</html>
