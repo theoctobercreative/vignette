@@ -40,6 +40,7 @@ const loadAll = () => tx('readonly', t => [t.objectStore('projects').getAll(), t
 
 const projects = new Map(), docs = new Map();
 const dirty = new Map(); // id -> [store, record]
+let writing = []; // the batch on its way to storage right now
 let pumping = false;
 const channel = 'BroadcastChannel' in window ? new BroadcastChannel('october-typewriter') : null;
 
@@ -50,7 +51,7 @@ async function pump() {
   if (pumping) return;
   pumping = true;
   while (dirty.size) {
-    const batch = [...dirty.values()];
+    const batch = writing = [...dirty.values()];
     dirty.clear();
     try {
       await tx('readwrite', t => { for (const [s, r] of batch) t.objectStore(s).put(r); });
@@ -64,7 +65,24 @@ async function pump() {
       break;
     }
   }
+  writing = [];
   pumping = false;
+}
+// If the app closes mid-save, stash the unfinished part synchronously and pick it up next time.
+const STASH = 'october-typewriter-unsaved';
+function stash() {
+  const left = new Map([...writing, ...dirty.values()].map(b => [b[1].id, b]));
+  if (left.size) try { localStorage.setItem(STASH, JSON.stringify([...left.values()])); } catch {}
+}
+function unstash() {
+  try {
+    for (const [store, rec] of JSON.parse(localStorage.getItem(STASH)) || []) {
+      const map = store === 'docs' ? docs : projects;
+      if (!(map.get(rec.id)?.updated >= rec.updated)) { map.set(rec.id, rec); save(store, rec); }
+    }
+  } catch {}
+  const clear = () => (pumping || dirty.size) ? setTimeout(clear, 200) : localStorage.removeItem(STASH);
+  clear();
 }
 let failed = false, noticeTimer;
 function notice(text, stay) {
@@ -90,13 +108,16 @@ function fill(ps, ds) {
 }
 
 /* ---------- Small remembered things ---------- */
-const ui = Object.assign({ tabs: [], active: null, carets: {}, expanded: [], paper: 'day', size: 19, sound: false, spelling: false, backedUp: 0 },
+const ui = Object.assign({ tabs: [], active: null, carets: {}, expanded: [], dark: 'auto', size: 19, sound: false, spelling: false, backedUp: 0 },
   (() => { try { return JSON.parse(localStorage.getItem('october-typewriter')) || {}; } catch { return {}; } })());
 const saveUi = () => { try { localStorage.setItem('october-typewriter', JSON.stringify(ui)); } catch {} };
+const night = matchMedia('(prefers-color-scheme: dark)');
+night.addEventListener('change', () => applyUi());
 function applyUi() {
-  root.dataset.paper = ui.paper;
+  const dark = ui.dark === 'on' || (ui.dark === 'auto' && night.matches);
+  root.dataset.paper = dark ? 'dusk' : 'day';
   root.style.setProperty('--size', ui.size + 'px');
-  document.querySelector('meta[name=theme-color]').content = ui.paper === 'dusk' ? '#323031' : '#eee7e0';
+  document.querySelector('meta[name=theme-color]').content = dark ? '#323031' : '#eee7e0';
   page.spellcheck = ui.spelling;
 }
 
@@ -337,7 +358,7 @@ function docMenu(d) {
       render();
     }]))],
     ['Duplicate', () => { addDoc(d.kind, d.project, titleOf(d) + ' (copy)', d.body); render(); }],
-    ['Export for Word or Pages', () => exportRtf(titleOf(d), [d])],
+    ['Export', () => exportAs(titleOf(d), [d])],
     ['Delete', () => { d.trashed = Date.now(); saveDoc(d); fallback(); notice('Moved to Recently deleted, in Settings.'); }],
   ]);
 }
@@ -347,7 +368,7 @@ function projectMenu(p) {
     ['Rename', () => ask('Rename', p.name, 'Save', v => { p.name = v; saveProject(p); render(); })],
     i > 0 && ['Move up', () => shift(list, p, -1, saveProject)],
     i < list.length - 1 && ['Move down', () => shift(list, p, 1, saveProject)],
-    pages.length && ['Export all pages for Word or Pages', () => exportRtf(p.name, pages)],
+    pages.length && ['Export all pages', () => exportAs(p.name, pages)],
     ['Delete', () => { p.trashed = Date.now(); saveProject(p); fallback(); notice('Moved to Recently deleted, in Settings.'); }],
   ]);
 }
@@ -402,6 +423,21 @@ function exportRtf(name, ds) {
   const parts = ds.map(d => (d.title ? `{\\b ${rtfText(d.title)}}\\par\\par\n` : '') + rtfText(d.body));
   give(safeName(name) + '.rtf', 'application/rtf', `{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0\\froman Times New Roman;}}\\f0\\fs24\\sl480\\slmult1\n${parts.join('\\par\\page\n')}\n}`);
 }
+function exportTxt(name, ds) {
+  give(safeName(name) + '.txt', 'text/plain', ds.map(d => (d.title ? d.title + '\n\n' : '') + d.body.trimEnd()).join('\n\n\n') + '\n');
+}
+const exportAs = (name, ds) => menu(`Export ${name}`, [
+  ['For Word, Pages, or Google Docs', () => exportRtf(name, ds)],
+  ['Plain text', () => exportTxt(name, ds)],
+]);
+function exportMenu() {
+  const d = docs.get(ui.active), p = projects.get(d.project), pages = docsIn(p.id, 'page');
+  menu('Export', [
+    [`This page: ${titleOf(d)}`, () => exportAs(titleOf(d), [d])],
+    pages.length && [`All pages in ${p.name}`, () => exportAs(p.name, pages)],
+    ['Everything, as a backup', backup],
+  ]);
+}
 const okStr = x => typeof x === 'string';
 $('file').onchange = async e => {
   let pagesIn = 0, bad = 0, last;
@@ -430,7 +466,7 @@ function settings() {
   const sizes = [[17, 'Small'], [19, 'Medium'], [22, 'Large'], [26, 'Extra large']], si = Math.max(0, sizes.findIndex(s => s[0] === ui.size));
   const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   openDialog('Settings',
-    set('Paper', ui.paper === 'dusk' ? 'Dusk' : 'Day', () => { ui.paper = ui.paper === 'dusk' ? 'day' : 'dusk'; }),
+    set('Dark mode', { auto: 'Match device', on: 'On', off: 'Off' }[ui.dark], () => { ui.dark = { auto: 'on', on: 'off', off: 'auto' }[ui.dark]; }),
     set('Letters', sizes[si][1], () => { ui.size = sizes[(si + 1) % sizes.length][0]; }),
     set('Key sounds', ui.sound ? 'On' : 'Off', () => { ui.sound = !ui.sound; }),
     set('Spelling marks', ui.spelling ? 'On' : 'Off', () => { ui.spelling = !ui.spelling; }),
@@ -442,7 +478,7 @@ function settings() {
 const installHelp = () => openDialog('Put this on your iPad',
   el('p', { textContent: '1. Open this page in Safari on the iPad.' }), el('p', { textContent: '2. Tap the Share button, the square with an arrow pointing up.' }),
   el('p', { textContent: '3. Choose Add to Home Screen, then Add.' }),
-  el('p', { textContent: 'The Home Screen app keeps its own writing, separate from Safari and from your other devices. If you’ve already started here, tap Back up first, then bring that file into the app from Settings.' }),
+  el('p', { textContent: 'The Home Screen app keeps its own writing, separate from Safari and from your other devices. If you’ve already started here, tap Export and choose the backup first, then bring that file into the app from Settings.' }),
   el('div', { className: 'end' }, btn('Done', () => dlg.close())));
 
 /* ---------- Buttons and keys ---------- */
@@ -454,7 +490,7 @@ $('new-project').onclick = () => ask('Name your project', '', 'Add', name => {
   $('list').lastElementChild.scrollIntoView({ block: 'nearest' });
 });
 $('settings').onclick = settings;
-$('backup').onclick = backup;
+$('export').onclick = exportMenu;
 addEventListener('keydown', e => {
   if (dlg.open || e.isComposing) return;
   const cmd = (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey;
@@ -465,13 +501,13 @@ addEventListener('keydown', e => {
     go(ui.tabs[(ui.tabs.indexOf(ui.active) + 1) % ui.tabs.length]);
   }
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { rememberCaret(); saveUi(); pump(); } });
-addEventListener('pagehide', () => { rememberCaret(); saveUi(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { rememberCaret(); saveUi(); stash(); pump(); } });
+addEventListener('pagehide', () => { rememberCaret(); saveUi(); stash(); });
 
 /* ---------- Begin ---------- */
 (async () => {
   applyUi(); fit();
-  try { fill(...await loadAll()); }
+  try { fill(...await loadAll()); unstash(); }
   catch { page.readOnly = true; return notice('This browser won’t let Typewriter save, so writing is turned off. If you’re in a private window, try a regular one.', true); }
   if (!projects.size) {
     const first = addProject('Poetry'); addProject('Short stories'); addProject('Novel');
