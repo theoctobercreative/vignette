@@ -1,6 +1,6 @@
 // Keeps the app working offline. Bump VERSION whenever any file below changes,
 // otherwise installed copies keep the old one. Writing is never stored here.
-const VERSION = 'typewriter-1';
+const VERSION = 'typewriter-2';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'fonts/courier-prime.woff2',
   'fonts/courier-prime-ext.woff2', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
@@ -16,7 +16,7 @@ self.addEventListener('activate', e => {
     .then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET') return;
+  if (e.request.method !== 'GET' || !e.request.url.startsWith(self.location.origin)) return;
   e.respondWith(caches.open(VERSION)
     .then(c => c.match(e.request, { ignoreSearch: true }))
     .then(hit => hit || fetch(e.request)));

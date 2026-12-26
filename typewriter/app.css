@@ -103,3 +103,6 @@ dialog .end { display: flex; justify-content: flex-end; margin-top: 14px; }
 dialog button:hover, .item button:hover, .row button:hover { background: var(--pick); }
 .set { display: flex; justify-content: space-between; align-items: center; margin: 0 0 0 10px; min-height: 48px; border-bottom: 1px solid var(--line); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+a { color: var(--ink); text-underline-offset: 3px; }
+#notice { pointer-events: none; }
+.open #notice { bottom: calc(150px + env(safe-area-inset-bottom)); }
