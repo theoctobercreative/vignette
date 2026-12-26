@@ -314,7 +314,7 @@ async function light(m) {
   if (cur) { cur.status = 'mantel'; cur.set = Date.now(); }
   const first = m.text.split('\n')[0];
   const c = { id: uid(), title: first.length > 70 ? first.slice(0, 67) + '...' : first, why: '', notes: m.text.length > first.length || first.length > 70 ? m.text : '',
-    steps: [], status: 'lit', mine: m.mine, drawer: m.drawer, lit: Date.now(), set: null, sat: [] };
+    steps: [], status: 'lit', mine: m.mine, drawer: m.drawer, lit: Date.now(), set: null, sat: [], riffs: (m.riffs || []).slice() };
   state.candles.unshift(c);
   m.status = 'kindling'; m.candle = c.id; m.touched = Date.now();
   save(); hide(); tab = 'candle'; render();
@@ -325,6 +325,88 @@ function relight(c) {
   const go = () => { if (cur) { cur.status = 'mantel'; cur.set = Date.now(); } c.status = 'lit'; c.lit = Date.now(); save(); tab = 'candle'; render(); };
   if (!cur) return go();
   ask('One candle at a time', `"${cur.title}" is burning. Set it on the mantel and relight this one?`, 'Relight', 'Keep it burning').then(y => y && go());
+}
+
+/* ---------- Riffing: one odd question at a time, sometimes crossed with another spark from the box ---------- */
+const PROMPTS = [
+  'What is the smallest version of this you could make tonight?',
+  'What if it were ten times bigger than you are picturing?',
+  'Picture it sitting on a table in front of you. What do you see first?',
+  'Which part of this are you actually excited about?',
+  'Which part of it is only there out of obligation?',
+  'What would make it stranger?',
+  'What would make it funnier?',
+  'What would make it prettier, and what would make it odder?',
+  'What is the first sentence of the story it belongs to?',
+  'Who lost it, and where was it found?',
+  'Only three colors allowed. Which three?',
+  'One hour and one pen. What happens?',
+  'What would twelve-year-old you have wanted this to be?',
+  'What if nobody ever saw it but you?',
+  'Who is the one person who would gasp when they saw it?',
+  'What is the version of this you would be a little embarrassed to make?',
+  'What is the opposite of this idea, and is that one any good?',
+  'If it had a smell, a sound, or a texture, what is it?',
+  'What is it a detail of? Zoom all the way out.',
+  'Zoom all the way in. What is the tiniest detail on it?',
+  'What would it be as a {drawer} thing?',
+  'If you had to give it away as a gift, who gets it and how is it wrapped?',
+  'What old thing does it remind you of, and what would you steal from that?',
+  'What is the rule this idea is quietly following? Break it.',
+  'Where does it live? Name the room, the shelf, or the street.',
+  'What is missing from it that would make you say "oh, there it is"?',
+  'If it came in a set of three, what are the other two?',
+  'What would you name it if the name did not have to sell anything?',
+];
+let deck = [], riffTurn = 0;
+function nextPrompt(rec) {
+  const mine = rec.title || rec.text;
+  const others = state.matches.filter(m => m.id !== rec.id && m.status !== 'gone' && m.text !== mine);
+  if (others.length && ++riffTurn % 3 === 0) {
+    const o = others[Math.floor(Math.random() * others.length)].text.split('\n')[0];
+    return `Cross it with another of your sparks: "${o.length > 90 ? o.slice(0, 87) + '...' : o}". What do the two make together?`;
+  }
+  if (!deck.length) deck = PROMPTS.map(q => [Math.random(), q]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  return deck.pop().replace('{drawer}', state.drawers[Math.floor(Math.random() * state.drawers.length)].toLowerCase());
+}
+function riff(rec, back) {
+  if (!rec.riffs) rec.riffs = [];
+  let q = nextPrompt(rec);
+  const draw = () => {
+    const answer = el('textarea', { className: 'field riff-answer', rows: 2, placeholder: 'Say anything. Half a thought counts.', ariaLabel: 'Your answer' });
+    const keep = () => {
+      const a = answer.value.trim();
+      if (!a) return answer.focus();
+      rec.riffs.push({ id: uid(), q, a }); if ('touched' in rec) rec.touched = Date.now();
+      save(); q = nextPrompt(rec); draw();
+    };
+    answer.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); keep(); } };
+    show(
+      el('p', { className: 'caps', style: 'margin-top:0', textContent: 'Riffing on' }),
+      el('p', { className: 'ital', style: 'text-align:center', textContent: rec.title || rec.text }),
+      el('p', { className: 'prompt', textContent: q }),
+      answer,
+      el('div', { className: 'row' }, btn('Ask me another', () => { q = nextPrompt(rec); draw(); }, 'btn quiet'), btn('Keep that', keep)),
+      rec.riffs.length ? el('p', { className: 'caps', textContent: 'Kept so far' }) : null,
+      rec.riffs.length ? el('ul', { className: 'list riffs' }, rec.riffs.slice().reverse().map(r => el('li', null,
+        el('span', { className: 'grow' }, el('span', { className: 'small muted', textContent: r.q }), el('br'), el('span', { textContent: r.a })),
+        btn('Catch', () => { strike(r.a); notice('Caught as its own spark.'); }, 'link'),
+        el('button', { type: 'button', className: 'x', textContent: '×', ariaLabel: 'Remove', onclick: () => { rec.riffs = rec.riffs.filter(x => x !== r); save(); draw(); } })))) : null,
+      el('div', { className: 'row' }, btn('Take it to Claude', () => toClaude(rec), 'btn quiet'), btn('Done', back || hide)));
+    answer.focus();
+  };
+  draw();
+}
+// Hands the idea and everything riffed so far to the Claude app for a real back-and-forth.
+function toClaude(rec) {
+  const kept = (rec.riffs || []).map(r => '- ' + r.q + '\n  ' + r.a).join('\n');
+  let text = 'Riff on an idea with me. Be a playful, specific brainstorming partner. Ask me one question at a time, offer odd but concrete directions I would not think of, and build on what I say. '
+    + 'Do not turn it into a plan, a strategy, or a to-do list.\n\nThe idea: ' + (rec.title || rec.text)
+    + (rec.why ? '\nWhy it has me: ' + rec.why : '') + (rec.notes ? '\n\nMy notes so far:\n' + rec.notes : '') + (kept ? '\n\nWhat I have riffed so far:\n' + kept : '');
+  if (text.length > 3000) text = text.slice(0, 3000) + '...';
+  if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
+  window.open('https://claude.ai/new?q=' + encodeURIComponent(text), '_blank');
+  notice('Opening Claude. It is copied too, in case you need to paste it.');
 }
 
 function openMatch(m) {
@@ -351,6 +433,7 @@ function openMatch(m) {
     el('p', { className: 'caps', textContent: 'Which drawer' }), drawers,
     el('p', { className: 'caps', textContent: 'Who is it for' }), mines,
     el('div', { className: 'row' },
+      btn(m.riffs && m.riffs.length ? 'Riff some more' : 'Riff on it', () => riff(m, () => openMatch(m)), 'btn quiet'),
       btn(m.photo ? 'Change picture' : 'Add a picture', () => pickPhoto(m, paint), 'btn quiet'),
       btn(m.warm ? 'Not so warm' : 'This one is warm', () => { m.warm = !m.warm; m.touched = Date.now(); save(); hide(); }, 'btn quiet'),
       c && m.status === 'box' && btn('Feed the candle', () => { m.status = 'kindling'; m.candle = c.id; save(); hide(); notice('Added to "' + c.title + '".'); }, 'btn quiet')),
@@ -439,6 +522,7 @@ function candleRoom() {
       el('button', { type: 'button', className: 'x', textContent: '×', ariaLabel: 'Remove', onclick: () => { c.steps = c.steps.filter(x => x !== s); save(); render(); } })))),
     el('form', { id: 'steps', onsubmit: addStep }, add),
     el('h3', { textContent: 'Notebook' }), notes,
+    el('div', { className: 'row', style: 'margin-top:14px' }, btn(c.riffs && c.riffs.length ? 'Riff some more (' + c.riffs.length + ' kept)' : 'Riff on it', () => riff(c), 'btn quiet')),
     feed.length ? el('h3', { textContent: 'Kindling' }) : null,
     feed.length ? el('div', { className: 'matches' }, feed.map(matchCard)) : null));
   out.push(el('div', { className: 'row' },
@@ -577,7 +661,11 @@ function importAll() {
 function keeping() {
   const drawers = el('input', { className: 'field', value: state.drawers.join(', '), ariaLabel: 'Drawers',
     onchange: () => { const d = [...new Set(drawers.value.split(',').map(s => s.trim()).filter(Boolean))]; if (d.length) { state.drawers = d; save(); } } });
+  const look = document.documentElement.dataset.look;
   show(el('h2', { textContent: 'Keeping' }),
+    el('p', { className: 'caps', textContent: 'The look' }),
+    el('div', { className: 'chips' }, [['plain', 'Plain'], ['garden', 'Garden'], ['october', 'October']].map(([id, label]) => el('button', { type: 'button', className: 'chip',
+      textContent: label, ariaPressed: String(look === id), onclick: () => { document.documentElement.dataset.look = id; localStorage.setItem(KEY + '-look', id); keeping(); } }))),
     el('p', { className: 'caps', textContent: 'Your drawers, separated by commas' }), drawers,
     el('p', { className: 'caps', style: 'margin-top:24px', textContent: 'A copy for safekeeping' }),
     el('p', { className: 'small muted', style: 'text-align:center', textContent: (cfg.token ? 'Sync keeps your devices matched. A copy in Files is still a good habit. ' : 'Everything lives only on this device. Save a copy to Files now and then. ')
