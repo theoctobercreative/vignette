@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Thryft House Builder</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><link rel="canonical" href="https://thryft.club/house/">
+<script>
+// Carry a shared design over, or the one saved in this browser at the old address (once).
+let saved = '';
+try { saved = localStorage.getItem('thryft-house') || ''; localStorage.removeItem('thryft-house'); } catch { /* private browsing */ }
+location.replace('https://thryft.club/house/' + (location.hash || (saved && '#' + saved)));
+</script>
+<noscript><meta http-equiv="refresh" content="0;url=https://thryft.club/house/"></noscript>
+</head><body><p>The House Builder moved to <a href="https://thryft.club/house/">thryft.club/house</a>.</p></body></html>
