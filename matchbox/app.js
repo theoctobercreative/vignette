@@ -25,7 +25,7 @@ const plural = (n, word, many) => n + ' ' + (n === 1 ? word : many || word + 's'
 
 /* ---------- Storage: words in localStorage (written at once, never lost), photos in IndexedDB ---------- */
 const fresh = () => ({
-  v: 1, matches: [], candles: [],
+  v: 1, matches: [], candles: [], lines: [], spurts: [],
   drawers: ['Writing', 'Drawing', 'The shop', 'Thryft', 'Home', 'Odd finds'],
   shop: { cap: 90, day: dayKey(), used: 0, borrowed: 0, running: null },
   drawersMod: 0, shopMod: 0, dead: {}, backedUp: null,
@@ -35,16 +35,18 @@ try { const raw = localStorage.getItem(KEY); if (raw) state = Object.assign(fres
 
 // Every record carries "mod", the moment it last changed, so two devices can tell whose copy is newer.
 // Rather than remembering to set it everywhere, save() compares each record with how it looked last time.
+const KINDS = ['matches', 'candles', 'lines', 'spurts'];
+const records = () => KINDS.flatMap(k => state[k]);
 const strip = r => { const { mod, ...rest } = r; return JSON.stringify(rest); };
 let snap = new Map(), snapDrawers = '', snapShop = '';
 function resnap() {
   snap = new Map();
-  for (const r of [...state.matches, ...state.candles]) { if (!r.mod) r.mod = r.touched || r.lit || Date.now(); snap.set(r.id, strip(r)); }
+  for (const r of records()) { if (!r.mod) r.mod = r.touched || r.lit || r.at || r.started || Date.now(); snap.set(r.id, strip(r)); }
   snapDrawers = JSON.stringify(state.drawers); snapShop = JSON.stringify(state.shop);
 }
 function stamp() {
   const now = Date.now(), seen = new Set();
-  for (const r of [...state.matches, ...state.candles]) {
+  for (const r of records()) {
     seen.add(r.id);
     const j = strip(r);
     if (snap.get(r.id) !== j) { r.mod = now; snap.set(r.id, j); }
@@ -140,13 +142,13 @@ async function readFile(path) {
 }
 const writeFile = (path, data, sha, message) => api('/contents/' + path, { method: 'PUT', body: JSON.stringify({ message, content: data, ...(sha ? { sha } : {}) }) });
 
-const shared = () => ({ v: 1, matches: state.matches, candles: state.candles, drawers: state.drawers, drawersMod: state.drawersMod, shop: state.shop, shopMod: state.shopMod, dead: state.dead });
+const shared = () => ({ v: 1, matches: state.matches, candles: state.candles, lines: state.lines, spurts: state.spurts, drawers: state.drawers, drawersMod: state.drawersMod, shop: state.shop, shopMod: state.shopMod, dead: state.dead });
 // Folds another device's copy into this one. The newer version of each record wins. Returns true if anything here changed.
 function merge(theirs) {
   let changed = false;
   for (const [id, t] of Object.entries(theirs.dead || {})) if (!(state.dead[id] >= t)) { state.dead[id] = t; changed = true; }
   for (const id of Object.keys(state.dead)) if (state.dead[id] < Date.now() - 180 * DAY) delete state.dead[id];
-  for (const kind of ['matches', 'candles']) {
+  for (const kind of KINDS) {
     const mine = new Map(state[kind].map(r => [r.id, r]));
     for (const r of theirs[kind] || []) {
       const have = mine.get(r.id);
@@ -159,6 +161,8 @@ function merge(theirs) {
   }
   state.matches.sort((a, b) => b.made - a.made || (a.id < b.id ? -1 : 1));
   state.candles.sort((a, b) => b.lit - a.lit || (a.id < b.id ? -1 : 1));
+  state.lines.sort((a, b) => a.ord - b.ord || (a.id < b.id ? -1 : 1));
+  state.spurts.sort((a, b) => a.started - b.started || (a.id < b.id ? -1 : 1));
   if ((theirs.drawersMod || 0) > (state.drawersMod || 0)) { state.drawers = theirs.drawers; state.drawersMod = theirs.drawersMod; changed = true; }
   if ((theirs.shopMod || 0) > (state.shopMod || 0)) { state.shop = theirs.shop; state.shopMod = theirs.shopMod; changed = true; }
   // Two devices may each have lit a candle while apart. The most recently lit one stays lit.
@@ -174,14 +178,14 @@ async function syncState() {
     if (remote && merge(JSON.parse(unb64(remote.data)))) { write(); sync.stale = true; }
     const mine = JSON.stringify(shared());
     if (remote && JSON.stringify(JSON.parse(unb64(remote.data))) === mine) return;
-    const r = await writeFile(FILE, b64(mine), remote && remote.sha, 'Matchbox sync');
+    const r = await writeFile(FILE, b64(mine), remote && remote.sha, 'Spark sync');
     if (r.status === 409 || r.status === 422) continue;   // the other device wrote first, so read again
     check(r);
     return;
   }
 }
 async function syncPhotos() {
-  const want = state.matches.filter(m => m.photo).map(m => m.photo);
+  const want = [...state.matches, ...state.lines].filter(m => m.photo).map(m => m.photo);
   if (!want.length) return;
   const r = await api('/contents/photos');
   const there = new Set(r.status === 404 ? [] : (await check(r).json()).map(f => f.name));
@@ -189,7 +193,7 @@ async function syncPhotos() {
     if (there.has(id + '.jpg')) continue;
     const data = await getPhoto(id, true);
     if (!data) continue;
-    const put = await writeFile('photos/' + id + '.jpg', data.split(',')[1], null, 'Matchbox photo');
+    const put = await writeFile('photos/' + id + '.jpg', data.split(',')[1], null, 'Spark photo');
     if (put.status !== 422) check(put);   // 422 means it is already there
   }
 }
@@ -235,6 +239,8 @@ const ICON = {
   box: '<path d="M3 11c6-.5 12-.5 18 0v11c-6 .5-12 .5-18 0z"/><path d="M21 13h8v7h-8"/><path d="M24 13v7M27 13v7"/><ellipse cx="12" cy="16.5" rx="5" ry="2.6"/>',
   mantel: '<path d="M3 19c9-.6 17-.6 26 0"/><path d="M6 19v9M26 19v9"/><path d="M10 19v-8M10 9c-1-2 1-3 0-5"/><path d="M17 19v-5M22 19v-10M22 7c-1-1.5 1-2.5 0-4"/>',
   shop: '<path d="M16 4l-9 8M16 4l9 8"/><path d="M4 12c8-.5 16-.5 24 0v12c-8 .6-16 .6-24 0z"/><path d="M10 18h12"/>',
+  catch: '<path d="M16 3c1 7 3 10 10 13-7 2-9 5-10 13-1-8-3-11-10-13 7-3 9-6 10-13z"/>',
+  earlier: '<path d="M5 8c7-.5 15-.5 22 0M5 16c7-.5 15-.5 22 0M5 24c5-.4 9-.4 14 0"/>',
   keeping: '<circle cx="9" cy="16" r="5"/><path d="M14 16h15M24 16v5M28 16v4"/>',
 };
 const DOODLE = {
@@ -275,7 +281,7 @@ function show(...kids) {
 }
 function hide() { if (dialog.open) dialog.close(); }
 dialog.addEventListener('click', e => { if (e.target === dialog) hide(); });
-dialog.addEventListener('close', () => { dialog.replaceChildren(); sync.stale = false; render(); });
+dialog.addEventListener('close', () => { dialog.replaceChildren(); sync.stale = false; render(); focusLine(); });
 function ask(title, body, yes, no = 'Not now') {
   return new Promise(ok => {
     let answered = false;
@@ -300,13 +306,6 @@ function strike(text) {
   notice(c ? 'In the box. The candle stays lit.' : 'In the box.');
   render();
 }
-$('strike').addEventListener('submit', e => {
-  e.preventDefault();
-  const text = $('spark').value.trim();
-  if (!text) return;
-  $('spark').value = '';
-  strike(text);
-});
 
 async function light(m) {
   const cur = lit();
@@ -317,12 +316,12 @@ async function light(m) {
     steps: [], status: 'lit', mine: m.mine, drawer: m.drawer, lit: Date.now(), set: null, sat: [], riffs: (m.riffs || []).slice() };
   state.candles.unshift(c);
   m.status = 'kindling'; m.candle = c.id; m.touched = Date.now();
-  save(); hide(); tab = 'candle'; render();
+  save(); hide(); tab = 'earlier'; sub = 'candle'; render();
   notice('Lit. Everything else can wait in the box.');
 }
 function relight(c) {
   const cur = lit();
-  const go = () => { if (cur) { cur.status = 'mantel'; cur.set = Date.now(); } c.status = 'lit'; c.lit = Date.now(); save(); tab = 'candle'; render(); };
+  const go = () => { if (cur) { cur.status = 'mantel'; cur.set = Date.now(); } c.status = 'lit'; c.lit = Date.now(); save(); tab = 'earlier'; sub = 'candle'; render(); };
   if (!cur) return go();
   ask('One candle at a time', `"${cur.title}" is burning. Set it on the mantel and relight this one?`, 'Relight', 'Keep it burning').then(y => y && go());
 }
@@ -390,7 +389,7 @@ function riff(rec, back) {
       rec.riffs.length ? el('p', { className: 'caps', textContent: 'Kept so far' }) : null,
       rec.riffs.length ? el('ul', { className: 'list riffs' }, rec.riffs.slice().reverse().map(r => el('li', null,
         el('span', { className: 'grow' }, el('span', { className: 'small muted', textContent: r.q }), el('br'), el('span', { textContent: r.a })),
-        btn('Catch', () => { strike(r.a); notice('Caught as its own spark.'); }, 'link'),
+        btn('Catch', () => { addLoose(r.a); notice('In the loose pile.'); }, 'link'),
         el('button', { type: 'button', className: 'x', textContent: '×', ariaLabel: 'Remove', onclick: () => { rec.riffs = rec.riffs.filter(x => x !== r); save(); draw(); } })))) : null,
       el('div', { className: 'row' }, btn('Take it to Claude', () => toClaude(rec), 'btn quiet'), btn('Done', back || hide)));
     answer.focus();
@@ -457,9 +456,153 @@ function pickPhoto(m, then) {
   input.click();
 }
 
-/* ---------- Rooms ---------- */
-let tab = 'candle', drawer = null;
-const TABS = [['candle', 'The candle'], ['box', 'Matchbox'], ['mantel', 'The mantel'], ['shop', 'Shop hours']];
+/* ---------- Catch: type first, sort later. A spurt is everything typed in one burst. ---------- */
+const HERE_KEY = KEY + '-here', PREFS_KEY = KEY + '-prefs';
+const prefs = { gap: 30, shop: false };   // gap: minutes away before the next line starts a new spurt
+try { Object.assign(prefs, JSON.parse(localStorage.getItem(PREFS_KEY) || '{}')); } catch { /* defaults */ }
+const savePrefs = () => localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+// Where the cursor is: which spurt, which line the next one goes under, and when this device was last used.
+const here = { spurt: null, parent: null, active: 0, photo: null };
+try { Object.assign(here, JSON.parse(localStorage.getItem(HERE_KEY) || '{}')); } catch { /* start clean */ }
+const saveHere = () => localStorage.setItem(HERE_KEY, JSON.stringify(here));
+const touchHere = () => { here.active = Date.now(); saveHere(); };
+const lineBy = id => state.lines.find(l => l.id === id);
+const linesOf = spurt => state.lines.filter(l => l.spurt === spurt).sort((a, b) => a.ord - b.ord);
+const loose = () => state.lines.filter(l => !l.spurt).sort((a, b) => b.ord - a.ord);
+let pileOpen = false;
+
+// Coming back after a while starts a new spurt. The old one stays above, one tap from being continued.
+function arrive() {
+  if (here.spurt && !state.spurts.some(s => s.id === here.spurt)) { here.spurt = null; here.parent = null; }
+  if (here.parent && !lineBy(here.parent)) here.parent = null;
+  if (here.spurt && prefs.gap && Date.now() - here.active > prefs.gap * 60e3) { here.spurt = null; here.parent = null; }
+  touchHere();
+}
+function addLine(text) {
+  const now = Date.now();
+  if (!here.spurt) { const s = { id: uid(), started: now, name: null }; state.spurts.push(s); here.spurt = s.id; here.parent = null; }
+  if (here.parent && !lineBy(here.parent)) here.parent = null;
+  state.lines.push({ id: uid(), spurt: here.spurt, parent: here.parent, text, at: now, ord: now, photo: here.photo });
+  here.photo = null; touchHere(); save();
+}
+function addLoose(text, from) {
+  const now = Date.now();
+  state.lines.push({ id: uid(), spurt: null, parent: null, text, at: now, ord: now, photo: null, from: from || null });
+  save();
+}
+const lastAtLevel = () => linesOf(here.spurt).filter(l => (l.parent || null) === (here.parent || null)).pop();
+function stepOut() {
+  if (!here.parent) return false;
+  const p = lineBy(here.parent);
+  here.parent = p ? p.parent || null : null; saveHere(); drawComposer(); return true;
+}
+function tuck() {
+  const box = $('line');
+  if (box.value.trim() || here.photo) {
+    // The line being typed goes under the line above it.
+    const above = lastAtLevel();
+    if (!above) return nudge('tuck');
+    here.parent = above.id;
+  } else {
+    // Nothing typed yet, so the last line moves under the one before it.
+    const all = linesOf(here.spurt), last = all[all.length - 1];
+    if (!last) return nudge('tuck');
+    const above = all.filter(l => l !== last && (l.parent || null) === (last.parent || null)).pop();
+    if (!above) return nudge('tuck');
+    last.parent = above.id; here.parent = above.id; save();
+  }
+  saveHere(); render(); drawComposer();
+}
+function aside() {
+  const box = $('line'), text = box.value.trim();
+  if (text) { addLoose(text, here.spurt); box.value = ''; growLine(); }
+  else {
+    const all = linesOf(here.spurt), last = all[all.length - 1];
+    if (!last || all.some(l => l.parent === last.id)) return nudge('aside');
+    if (here.parent === last.id) here.parent = last.parent || null;
+    last.from = last.spurt; last.spurt = null; last.parent = null; save(); saveHere();
+  }
+  render(); drawComposer();
+  const pile = $('pile'); pile.classList.remove('bump'); void pile.offsetWidth; pile.classList.add('bump');
+}
+const nudge = id => { const b = $(id); b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); };
+const growLine = () => { const box = $('line'); box.style.height = 'auto'; box.style.height = Math.min(box.scrollHeight, innerHeight * .3) + 'px'; };
+function drawComposer() {
+  const p = here.parent && lineBy(here.parent);
+  let depth = 0; for (let x = p; x; x = x.parent && lineBy(x.parent)) depth++;
+  $('under').textContent = p ? 'Under: ' + (p.text || 'a picture') : '';
+  $('composer').style.setProperty('--d', Math.min(depth, 6));
+  const n = loose().length;
+  $('pile').textContent = n ? 'Loose pile · ' + n : 'Loose pile';
+  $('pile').ariaExpanded = String(pileOpen);
+  const pic = $('pic'); pic.hidden = !here.photo;
+  if (here.photo) getPhoto(here.photo, true).then(src => { if (src) pic.src = src; });
+}
+function enterLine() {
+  const box = $('line'), text = box.value.trim();
+  if (!text && !here.photo) { stepOut(); return; }   // Enter on an empty line steps back out one level
+  addLine(text); box.value = ''; growLine(); render(); drawComposer();
+}
+const focusLine = () => { if (tab === 'catch' && !dialog.open) $('line').focus({ preventScroll: true }); };
+const when = t => {
+  const time = new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), d = daysSince(t);
+  return d <= 0 ? 'Today, ' + time : d === 1 ? 'Yesterday, ' + time : new Date(t).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+};
+function lineRow(l, depth) {
+  const row = el('p', { className: 'ln' }, l.text);
+  row.style.setProperty('--d', Math.min(depth, 6));
+  if (l.photo) getPhoto(l.photo).then(src => src && row.append(el('img', { src, alt: '' })));
+  return row;
+}
+function spurtBlock(s, live) {
+  const all = linesOf(s.id);
+  if (!all.length) return null;
+  const ids = new Set(all.map(l => l.id)), rows = [];
+  const walk = (parent, depth) => { for (const l of all) if ((ids.has(l.parent) ? l.parent : null) === parent) { rows.push(lineRow(l, depth)); walk(l.id, depth + 1); } };
+  walk(null, 0);
+  return el('section', { className: 'spurt' + (live ? ' live' : '') }, el('p', { className: 'caps', textContent: when(s.started) }), rows);
+}
+function catchRoom() {
+  const out = [], old = state.spurts.filter(s => s.id !== here.spurt).sort((a, b) => a.started - b.started).slice(-20);
+  let last = null;
+  for (const s of old) { const b = spurtBlock(s, false); if (b) { out.push(b); last = s; } }
+  const live = here.spurt && state.spurts.find(s => s.id === here.spurt), block = live && spurtBlock(live, true);
+  if (block) out.push(block);
+  else if (last) out.push(el('div', { className: 'row again' }, btn('Continue this one', () => { here.spurt = last.id; here.parent = null; touchHere(); render(); drawComposer(); focusLine(); }, 'link')));
+  if (pileOpen) {
+    const pile = loose();
+    out.push(el('section', { className: 'spurt live pile' }, el('p', { className: 'caps', textContent: 'Loose pile' }),
+      pile.length ? pile.map(l => lineRow(l, 0)) : el('p', { className: 'muted small', textContent: 'Nothing set aside yet.' })));
+  }
+  return out;
+}
+// Buttons beside the keyboard must never take the cursor away from the line.
+const keep = (id, fn) => { const b = $(id); b.addEventListener('pointerdown', e => e.preventDefault()); b.addEventListener('click', () => { fn(); focusLine(); }); };
+keep('tuck', tuck); keep('aside', aside);
+keep('pile', () => { pileOpen = !pileOpen; render(); drawComposer(); });
+keep('cam', () => {
+  const input = $('photo');
+  input.onchange = async () => {
+    const f = input.files[0]; input.value = '';
+    if (!f) return;
+    try { const id = uid(); await putPhoto(id, await shrink(f)); here.photo = id; saveHere(); drawComposer(); focusLine(); }
+    catch { notice('That picture would not open.'); }
+  };
+  input.click();
+});
+$('line').addEventListener('input', () => { growLine(); touchHere(); });
+$('line').addEventListener('keydown', e => {
+  if (e.isComposing) return;
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enterLine(); }
+  else if (e.key === 'Tab') { e.preventDefault(); if (e.shiftKey) stepOut(); else tuck(); }
+  else if (e.key === 'Backspace' && !$('line').value && here.parent) { e.preventDefault(); stepOut(); }
+});
+$('view').addEventListener('click', e => { if (tab === 'catch' && !e.target.closest('button, a, input, textarea')) focusLine(); });
+
+/* ---------- Earlier: the ideas, focus, and put-away lists from before the Catch screen ---------- */
+let tab = 'catch', sub = 'box', drawer = null;
+const TABS = [['catch', 'Catch'], ['earlier', 'Earlier']];
+const SUBS = [['box', 'Ideas'], ['candle', 'Focus'], ['mantel', 'Put away'], ['shop', 'Shop hours']];
 
 function matchCard(m) {
   const card = el('button', { type: 'button', className: 'match' + (m.warm ? ' warm' : '') + (isCold(m) ? ' cold' : ''), onclick: () => openMatch(m) },
@@ -487,7 +630,7 @@ function candleRoom() {
       DOODLE.out(),
       el('h2', { textContent: 'Nothing is lit' }),
       el('p', { className: 'muted', textContent: warm.length ? 'Pick the match that is pulling at you. Only one burns at a time, and the rest will keep.'
-        : 'Catch a spark above. When one of them will not leave you alone, light it.' }),
+        : 'Nothing is in focus. Pick one from Ideas when it will not leave you alone.' }),
       warm.length ? el('ul', { className: 'list', style: 'text-align:left;margin-top:14px' }, warm.map(m => el('li', null,
         el('button', { type: 'button', className: 'grow', textContent: m.text, onclick: () => openMatch(m) }),
         btn('Light it', () => light(m), 'link')))) : null));
@@ -545,8 +688,8 @@ function candleRoom() {
 
 function boxRoom() {
   const all = inBox(), out = [];
-  if (!all.length) return [el('section', { className: 'card center' }, DOODLE.box(), el('h2', { textContent: 'The box is empty' }),
-    el('p', { className: 'muted', textContent: 'Every idea goes here first. Catching one costs nothing and promises nothing.' }))];
+  if (!all.length) return [el('section', { className: 'card center' }, DOODLE.box(), el('h2', { textContent: 'Nothing here' }),
+    el('p', { className: 'muted', textContent: 'Idea cards from before the Catch screen show up here. New thoughts go in Catch.' }))];
   const used = state.drawers.filter(d => all.some(m => m.drawer === d));
   if (drawer && !used.includes(drawer)) drawer = null;
   if (used.length) out.push(el('div', { className: 'chips' }, [null, ...used].map(d => el('button', { type: 'button', className: 'chip', textContent: d || 'Everything',
@@ -632,9 +775,9 @@ function shopRoom() {
 /* ---------- Keeping (backup and drawers) ---------- */
 async function exportAll() {
   const pics = {};
-  for (const m of state.matches) if (m.photo) pics[m.photo] = await getPhoto(m.photo);
+  for (const m of [...state.matches, ...state.lines]) if (m.photo) pics[m.photo] = await getPhoto(m.photo);
   state.backedUp = Date.now(); save();
-  const name = 'matchbox-' + dayKey() + '.json';
+  const name = 'spark-' + dayKey() + '.json';
   const file = new File([JSON.stringify({ app: 'matchbox', state, photos: pics })], name, { type: 'application/json' });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try { await navigator.share({ files: [file] }); } catch { /* closed the share sheet */ }
@@ -651,7 +794,7 @@ function importAll() {
     if (!f) return;
     let data;
     try { data = JSON.parse(await f.text()); if (data.app !== 'matchbox' || !data.state || !Array.isArray(data.state.matches)) throw 0; }
-    catch { return notice('That is not a Matchbox copy.'); }
+    catch { return notice('That is not a Spark copy.'); }
     if (!await ask('Bring this copy back?', `It holds ${plural(data.state.matches.length, 'match', 'matches')} and ${plural(data.state.candles.length, 'candle')}, and replaces everything on this device.`, 'Replace')) return;
     for (const [id, src] of Object.entries(data.photos || {})) if (src) await putPhoto(id, src);
     state = Object.assign(fresh(), data.state); snap = new Map(); save(); render(); notice('Everything is back.');
@@ -662,11 +805,16 @@ function keeping() {
   const drawers = el('input', { className: 'field', value: state.drawers.join(', '), ariaLabel: 'Drawers',
     onchange: () => { const d = [...new Set(drawers.value.split(',').map(s => s.trim()).filter(Boolean))]; if (d.length) { state.drawers = d; save(); } } });
   const look = document.documentElement.dataset.look;
-  show(el('h2', { textContent: 'Keeping' }),
+  const pick = (label, options, current, set) => [el('p', { className: 'caps', textContent: label }),
+    el('div', { className: 'chips' }, options.map(([v, text]) => el('button', { type: 'button', className: 'chip', textContent: text, ariaPressed: String(current === v),
+      onclick: () => { set(v); savePrefs(); keeping(); } })))];
+  show(el('h2', { textContent: 'Settings' }),
+    pick('Start a new spurt after', [[10, '10 min away'], [30, '30 min'], [60, '1 hour'], [180, '3 hours']], prefs.gap, v => { prefs.gap = v; }),
+    pick('Shop hours timer', [[false, 'Off'], [true, 'On']], prefs.shop, v => { prefs.shop = v; if (!v && sub === 'shop') sub = 'box'; }),
     el('p', { className: 'caps', textContent: 'The look' }),
     el('div', { className: 'chips' }, [['plain', 'Plain'], ['garden', 'Garden'], ['october', 'October']].map(([id, label]) => el('button', { type: 'button', className: 'chip',
       textContent: label, ariaPressed: String(look === id), onclick: () => { document.documentElement.dataset.look = id; localStorage.setItem(KEY + '-look', id); keeping(); } }))),
-    el('p', { className: 'caps', textContent: 'Your drawers, separated by commas' }), drawers,
+    el('p', { className: 'caps', textContent: 'Categories, separated by commas' }), drawers,
     el('p', { className: 'caps', style: 'margin-top:24px', textContent: 'A copy for safekeeping' }),
     el('p', { className: 'small muted', style: 'text-align:center', textContent: (cfg.token ? 'Sync keeps your devices matched. A copy in Files is still a good habit. ' : 'Everything lives only on this device. Save a copy to Files now and then. ')
       + (state.backedUp ? 'Last copy saved ' + ago(state.backedUp) + '.' : 'No copy saved yet.') }),
@@ -675,7 +823,7 @@ function keeping() {
     el('p', { className: 'small muted', style: 'text-align:center', textContent: syncLine() }),
     cfg.token ? el('div', { className: 'row' },
       btn('Sync now', async () => { await syncNow(); keeping(); }, 'btn quiet'),
-      btn('Copy the key', async () => { try { await navigator.clipboard.writeText(cfg.token); notice('Copied. Paste it into Matchbox on your other device.'); } catch { notice('Copying was blocked.'); } }, 'btn quiet'),
+      btn('Copy the key', async () => { try { await navigator.clipboard.writeText(cfg.token); notice('Copied. Paste it into Spark on your other device.'); } catch { notice('Copying was blocked.'); } }, 'btn quiet'),
       btn('Turn off here', async () => {
         if (!await ask('Turn sync off on this device?', 'Nothing is deleted. This device just stops sending and receiving.', 'Turn off')) return keeping();
         cfg.token = ''; cfg.last = 0; sync.error = ''; saveCfg(); keeping();
@@ -704,28 +852,56 @@ function render() {
   if (dialog.open) return;
   const now = shopNow();
   $('eyebrow').textContent = new Date(Date.now() - 4 * 36e5).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
-  $('room').textContent = TABS.find(t => t[0] === tab)[1];
+  const catching = tab === 'catch';
+  $('room').textContent = catching ? 'Catch' : SUBS.find(t => t[0] === sub)[1];
   const tabBtn = (id, label, onclick, cls) => el('button', { type: 'button', className: cls || '', ariaCurrent: tab === id ? 'page' : null, onclick },
-    icon(ICON[id]), el('span', { id: 'tab-' + id, textContent: label }));
-  $('tabs').replaceChildren(el('div', { className: 'mark', textContent: 'M', ariaHidden: 'true' }),
-    ...TABS.map(([id, label]) => tabBtn(id, id === 'shop' && now.open ? clock(now.left) + ' left' : label, () => { if (tab !== id) { tab = id; render(); $('view').scrollTop = 0; } })),
-    tabBtn('keeping', 'Keeping', keeping, 'keep' + (sync.error && sync.error !== 'offline' ? ' alert' : '')));
-  $('view').className = 'room-' + tab;
-  $('view').replaceChildren(...({ candle: candleRoom, box: boxRoom, mantel: mantelRoom, shop: shopRoom })[tab]().filter(Boolean));
+    icon(ICON[id]), el('span', { textContent: label }));
+  $('tabs').replaceChildren(el('div', { className: 'mark', textContent: 'S', ariaHidden: 'true' }),
+    ...TABS.map(([id, label]) => tabBtn(id, label, () => { if (tab !== id) { tab = id; render(); if (catching) $('view').scrollTop = 0; focusLine(); } })),
+    tabBtn('keeping', 'Settings', keeping, 'keep' + (sync.error && sync.error !== 'offline' ? ' alert' : '')));
+  $('composer').hidden = !catching;
+  const view = $('view');
+  if (catching) {
+    view.className = 'room-catch';
+    view.replaceChildren(...catchRoom().filter(Boolean));
+    drawComposer();
+    view.scrollTop = view.scrollHeight;
+    return;
+  }
+  view.className = 'room-' + sub;
+  const subs = SUBS.filter(([id]) => id !== 'shop' || prefs.shop);
+  view.replaceChildren(el('div', { className: 'chips subs' }, subs.map(([id, label]) => el('button', { type: 'button', className: 'chip',
+      textContent: id === 'shop' && now.open ? clock(now.left) + ' left' : label, ariaPressed: String(sub === id), onclick: () => { sub = id; render(); view.scrollTop = 0; } }))),
+    ...({ candle: candleRoom, box: boxRoom, mantel: mantelRoom, shop: shopRoom })[sub]().filter(Boolean));
 }
 setInterval(() => {
   const was = state.shop.running, now = shopNow();
   if (was && !state.shop.running) return render();
   if (!now.open) return;
   const c = $('clock'); if (c) c.textContent = clock(now.left);
-  const t = $('tab-shop'); if (t) t.textContent = clock(now.left) + ' left';
 }, 15000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (!typing()) render(); } syncNow(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) touchHere();
+  else { arrive(); if (!typing()) render(); focusLine(); }
+  syncNow();
+});
+// Keep the line and its two buttons sitting on top of the keyboard, whatever the keyboard's height.
+const vv = window.visualViewport;
+function fit() {
+  if (!vv) return;
+  document.documentElement.style.setProperty('--vh', vv.height + 'px');
+  document.documentElement.classList.toggle('kb', vv.height < innerHeight - 120);
+  scrollTo(0, 0);
+  if (tab === 'catch') $('view').scrollTop = $('view').scrollHeight;
+}
+if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit(); }
 addEventListener('online', syncNow);
 $('view').addEventListener('focusout', () => setTimeout(() => { if (sync.stale) refresh(); }, 80));
 setInterval(() => { if (!document.hidden) syncNow(); }, 120e3);
 
+arrive();
 render();
+focusLine();
 syncNow();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

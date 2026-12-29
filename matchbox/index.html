@@ -2,15 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Matchbox</title>
+<title>Spark</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Catch every spark. Burn one candle at a time.">
+<meta name="description" content="Type first, sort later.">
 <meta name="theme-color" content="#eee7e0" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#323031" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Matchbox">
+<meta name="apple-mobile-web-app-title" content="Spark">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" type="image/png" href="icon-192.png">
@@ -36,12 +36,21 @@
         <p class="eyebrow" id="eyebrow"></p>
         <h1 id="room"></h1>
       </div>
-      <form id="strike" autocomplete="off">
-        <input id="spark" type="text" placeholder="Catch a spark before it goes" aria-label="Catch a spark" enterkeyhint="done" autocapitalize="sentences">
-        <button type="submit">Strike</button>
-      </form>
     </header>
     <main id="view"></main>
+    <div id="composer" hidden>
+      <p id="under"></p>
+      <div class="draft">
+        <img id="pic" alt="" hidden>
+        <textarea id="line" rows="1" aria-label="A thought" autocapitalize="sentences" autocomplete="off" enterkeyhint="enter" autofocus></textarea>
+        <button id="cam" type="button" aria-label="Add a picture"><svg class="icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M5 10h5l2-3h8l2 3h5v15H5z"/><circle cx="16" cy="17" r="5"/></svg></button>
+      </div>
+      <div class="keys">
+        <button id="tuck" type="button" class="key">Tuck under</button>
+        <button id="aside" type="button" class="key">Aside</button>
+        <button id="pile" type="button" class="link">Loose pile</button>
+      </div>
+    </div>
   </div>
   <p id="notice" role="status" hidden></p>
 </div>

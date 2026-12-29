@@ -23,9 +23,10 @@
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
+html, body { margin: 0; overflow: hidden; overscroll-behavior: none; }
+html { height: 100%; }
 body {
-  position: fixed; inset: 0; color: var(--ink); background: var(--rail);
+  position: fixed; top: 0; left: 0; right: 0; height: var(--vh, 100dvh); color: var(--ink); background: var(--rail);
   font: 400 19px/1.5 var(--body); -webkit-text-size-adjust: 100%;
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
@@ -192,6 +193,13 @@ dialog .caps { text-align: center; margin: 16px 0 8px; }
   .eyebrow { font-size: 8.5px; letter-spacing: .14em; }
   #strike button { padding: 12px 14px; }
   #view { padding: 16px 16px calc(var(--bottom) + 28px); }
+  #composer { padding: 8px 16px calc(var(--bottom) + 8px); }
+  .kb #tabs, .kb header { display: none; }
+  .kb #pane { padding-top: var(--top); }
+  .kb #composer { padding-bottom: 8px; }
+  #line { font-size: 19px; }
+  .key { padding: 11px 14px; }
+  #pile { padding-left: 10px; padding-right: 10px; }
   .card { padding: 20px 18px; }
   .band { margin: -20px -18px 18px; }
   .matches { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -205,6 +213,38 @@ dialog .caps { text-align: center; margin: 16px 0 8px; }
 .prompt { background: var(--ground); border-radius: 16px; padding: 22px 20px; margin: 12px 0 14px; text-align: center; font: italic 23px/1.35 var(--ital); }
 dialog textarea.riff-answer { min-height: 84px; margin-bottom: 0; }
 .riffs li { align-items: flex-start; }
+
+/* ---------- Catch ---------- */
+#view.room-catch { display: flex; flex-direction: column; padding-bottom: 14px; }
+#view.room-catch::before { content: ''; flex: 1; }
+.spurt { width: 100%; max-width: 760px; margin: 0 auto 26px; opacity: .5; animation: none !important; }
+.spurt.live { opacity: 1; }
+.spurt > .caps { margin-bottom: 6px; }
+.ln { margin: 0; padding: 5px 0 5px calc(var(--d, 0) * 22px + 16px); position: relative; font-size: 1.05em; -webkit-user-select: text; user-select: text; overflow-wrap: anywhere; }
+.ln::before { content: ''; position: absolute; left: calc(var(--d, 0) * 22px + 2px); top: .82em; width: 5px; height: 5px; border-radius: 50%; background: var(--brass); }
+.ln img { display: block; max-width: 220px; max-height: 180px; border-radius: 12px; margin: 6px 0 2px; }
+.again { margin: -14px auto 22px; max-width: 760px; width: 100%; justify-content: flex-start; animation: none !important; }
+.pile { border-top: 1px solid var(--line); padding-top: 14px; }
+#composer { border-top: 1px solid var(--line); padding: 10px 28px calc(var(--bottom) + 12px); }
+#composer[hidden] { display: none; }
+#composer > * { max-width: 760px; margin-left: auto; margin-right: auto; }
+#under { margin: 0 auto 2px; font-size: 13px; color: var(--brass); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: calc(var(--d, 0) * 22px); min-height: 0; }
+#under:empty { display: none; }
+.draft { display: flex; align-items: flex-end; gap: 8px; padding-left: calc(var(--d, 0) * 22px); transition: padding .15s ease-out; }
+#line { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; resize: none; font-size: 21px; line-height: 1.4; padding: 8px 0; caret-color: var(--oxblood); }
+#pic { width: 44px; height: 44px; object-fit: cover; border-radius: 10px; margin-bottom: 4px; }
+#pic[hidden] { display: none; }
+#cam { background: none; border: 0; padding: 8px; color: var(--brass); }
+#cam .icon { width: 26px; height: 26px; }
+.keys { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.key { white-space: nowrap; flex: none; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 11px 18px; font: 600 15px/1.2 var(--caps); color: var(--ink); }
+html[data-look="october"] .key { font: 300 10px/1.5 var(--caps); letter-spacing: .18em; text-transform: uppercase; }
+#pile { margin-left: auto; }
+#pile.bump { animation: bump .35s ease-out; }
+.key.shake { animation: shake .3s; }
+@keyframes bump { 40% { transform: scale(1.12); background: var(--oxblood); color: var(--on-red); } }
+@keyframes shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+.subs { justify-content: flex-start !important; }
 
 /* ---------- Looks. "October" is everything above. The others are chosen in Keeping and are deliberately not the shop's brand. ---------- */
 html[data-look="plain"] {
