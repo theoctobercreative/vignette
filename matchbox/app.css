@@ -1,42 +1,44 @@
-@font-face { font-family: 'Mystery Quest'; font-weight: 400; font-display: swap; src: url(fonts/mystery-quest.woff2) format('woff2'); }
-@font-face { font-family: 'Delius'; font-weight: 400; font-display: swap; src: url(fonts/delius.woff2) format('woff2'); }
-@font-face { font-family: 'Cherry Swash'; font-weight: 700; font-display: swap; src: url(fonts/cherry-swash.woff2) format('woff2'); }
-@font-face { font-family: 'Averia Serif Libre'; font-weight: 400; font-display: swap; src: url(fonts/averia-serif.woff2) format('woff2'); }
-@font-face { font-family: 'Emilys Candy'; font-weight: 400; font-display: swap; src: url(fonts/emilys-candy.woff2) format('woff2'); }
-@font-face { font-family: 'Life Savers'; font-weight: 700; font-display: swap; src: url(fonts/life-savers.woff2) format('woff2'); }
+@font-face { font-family: 'Rosarivo'; font-display: swap; src: url(fonts/rosarivo.woff2) format('woff2'); }
+@font-face { font-family: 'Rosarivo'; font-style: italic; font-display: swap; src: url(fonts/rosarivo-italic.woff2) format('woff2'); }
+@font-face { font-family: 'La Belle Aurore'; font-display: swap; src: url(fonts/la-belle-aurore.woff2) format('woff2'); }
+@font-face { font-family: 'Gowun Batang'; font-display: swap; src: url(fonts/gowun-batang.woff2) format('woff2'); }
+@font-face { font-family: 'Over the Rainbow'; font-display: swap; src: url(fonts/over-the-rainbow.woff2) format('woff2'); }
 
-/* Three looks, chosen in Settings: doodle, scraps, and stars. Each spurt picks one of four thread colors, --t1 to --t4.
-   The clock at the top of an iPhone is always white, so every header and rail is dark enough to sit behind it. */
+/* Three looks, chosen in Settings: petal, dusk, and moss. All soft: faded color, no bars, boxes, or hard lines.
+   Each spurt picks one of four faded inks, --t1 to --t4. The clock at the top of an iPhone is always white, so --top-wash
+   bleeds down from behind it like watercolor. */
 :root {
-  --ground: #fbfbf8; --card: #ffffff; --ink: #17151a; --soft: #5b5864; --brass: #6d6a78; --line: #d5d4dc;
-  --board: #17151a; --on-board: #ffffff; --blush: #ffe3ea; --oxblood: #cf2f45; --on-red: #ffffff;
-  --rail: #2c4fae; --on-rail: #ffffff; --rail-brass: #ffd76a; --rail-on: rgba(255, 255, 255, .18);
-  --t1: #cf2f45; --t2: #2f5cc8; --t3: #2f7f4f; --t4: #c4550f;
-  --body: 'Delius', 'Avenir Next', sans-serif; --caps: var(--body); --ital: 'Mystery Quest', var(--body); --title: 'Mystery Quest', var(--body);
+  --ground: #f3e8e7; --wash-a: #e9d2d5; --wash-b: #e4e2d5; --top-wash: #8d6b77; --card: #fbf4f2; --petal: rgba(173, 124, 137, .14);
+  --ink: #4b3a42; --soft: #705963; --brass: #84666f; --line: rgba(132, 102, 111, .24);
+  --board: #8d6b77; --on-board: #fff8f6; --blush: #ecd8d9; --oxblood: #a4606f; --on-red: #fff8f6;
+  --t1: #a86f7d; --t2: #7d8a69; --t3: #8d7b9c; --t4: #ab8465;
+  --body: 'Rosarivo', Georgia, serif; --caps: var(--body); --ital: var(--body); --title: 'La Belle Aurore', var(--body); --big: 28px;
   --top: env(safe-area-inset-top); --bottom: env(safe-area-inset-bottom);
   color-scheme: light;
 }
-html[data-look="scraps"] {
-  --ground: #b5d1c4; --card: #fffdf4; --ink: #2a2023; --soft: #54484a; --brass: #5b4a4d; --line: #8fb3a3;
-  --board: #2a2023; --on-board: #fffdf4; --blush: #ffd9dc; --oxblood: #b3243a; --on-red: #fffdf4;
-  --rail: #b3243a; --on-rail: #fff6ec; --rail-brass: #fbdf83; --rail-on: rgba(255, 246, 236, .18);
-  --t1: #fbdf83; --t2: #f8bcc4; --t3: #cfe0f5; --t4: #dfeab4;
-  --body: 'Averia Serif Libre', Georgia, serif; --ital: 'Cherry Swash', var(--body); --title: 'Cherry Swash', var(--body);
-}
-html[data-look="stars"] {
-  --ground: #1a2147; --card: #28315f; --ink: #fff3d6; --soft: #c3c6e4; --brass: #a9b0dc; --line: #3d4779;
-  --board: #ffd76a; --on-board: #1a2147; --blush: #3a2f63; --oxblood: #ff9aa9; --on-red: #1a2147;
-  --rail: #111737; --on-rail: #fff3d6; --rail-brass: #ffd76a; --rail-on: rgba(165, 202, 255, .18);
-  --t1: #ffd76a; --t2: #ff9fb3; --t3: #98dfc4; --t4: #a5caff;
-  --body: 'Life Savers', Georgia, serif; --ital: 'Emilys Candy', var(--body); --title: 'Emilys Candy', var(--body);
+html[data-look="dusk"] {
+  --ground: #3b3541; --wash-a: #4d3e4b; --wash-b: #343a48; --top-wash: #2e2934; --card: #48404e; --petal: rgba(232, 208, 212, .1);
+  --ink: #eee3e0; --soft: #cbbcc3; --brass: #c2adb5; --line: rgba(226, 204, 210, .18);
+  --board: #d9b9bf; --on-board: #3b3541; --blush: #55444f; --oxblood: #dba9b1; --on-red: #3b3541;
+  --t1: #d9adb5; --t2: #b5bea1; --t3: #bbb0d1; --t4: #d8bd9f;
+  --title: 'Rosarivo', Georgia, serif; --big: 25px;
   color-scheme: dark;
+}
+html[data-look="moss"] {
+  --ground: #e6e8dc; --wash-a: #d3dac8; --wash-b: #efe6db; --top-wash: #6b7862; --card: #f5f5ec; --petal: rgba(108, 125, 92, .13);
+  --ink: #3d433a; --soft: #596253; --brass: #667259; --line: rgba(102, 114, 89, .24);
+  --board: #6b7862; --on-board: #f8f8f0; --blush: #e9ddd6; --oxblood: #9c6964; --on-red: #f8f8f0;
+  --t1: #7a8c68; --t2: #a87f79; --t3: #8a7d98; --t4: #9d8658;
+  --body: 'Gowun Batang', Georgia, serif; --title: 'Over the Rainbow', var(--body); --big: 25px;
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; overflow: hidden; overscroll-behavior: none; }
 html { height: 100%; }
 body {
-  position: fixed; top: 0; left: 0; right: 0; height: var(--vh, 100dvh); color: var(--ink); background: var(--rail);
+  position: fixed; top: 0; left: 0; right: 0; height: var(--vh, 100dvh); color: var(--ink); background: var(--ground);
+  background-image: linear-gradient(var(--top-wash), color-mix(in srgb, var(--top-wash) 55%, transparent) calc(var(--top) * .8), transparent calc(var(--top) * 1.15 + 34px)),
+    radial-gradient(120% 45% at 0% 28%, var(--wash-a), transparent), radial-gradient(110% 50% at 100% 72%, var(--wash-b), transparent), radial-gradient(90% 35% at 30% 105%, var(--wash-a), transparent);
   font: 400 19px/1.5 var(--body); -webkit-text-size-adjust: 100%;
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
@@ -51,18 +53,18 @@ button:active { transform: scale(.97); }
 
 /* ---------- Frame: a rail beside the pane on iPad, a tab bar under it on a phone ---------- */
 #app { height: 100%; display: grid; grid-template-columns: 96px minmax(0, 1fr); }
-#pane { display: flex; flex-direction: column; min-height: 0; background: var(--ground); }
+#pane { display: flex; flex-direction: column; min-height: 0; }
 #tabs {
-  background: var(--rail); color: var(--on-rail); display: flex; flex-direction: column; align-items: stretch; gap: 4px;
+  display: flex; flex-direction: column; align-items: stretch; gap: 4px;
   padding: calc(var(--top) + 14px) 8px calc(var(--bottom) + 12px);
 }
-#tabs .mark { font: 700 40px/1 var(--title); text-align: center; color: var(--rail-brass); margin-bottom: 18px; }
+#tabs .mark { font: 700 40px/1 var(--title); text-align: center; color: var(--brass); margin-bottom: 18px; }
 #tabs button {
   background: none; border: 0; color: inherit; opacity: .55; padding: 12px 2px 10px; border-radius: 12px; position: relative;
   display: flex; flex-direction: column; align-items: center; gap: 6px;
   font: 300 8px/1.4 var(--caps); letter-spacing: .12em; text-transform: lowercase;
 }
-#tabs button[aria-current="page"] { opacity: 1; background: var(--rail-on, rgba(238, 231, 224, .1)); }
+#tabs button[aria-current="page"] { opacity: 1; background: none; }
 #tabs .keep { margin-top: auto; }
 #tabs .alert::after { content: ''; position: absolute; top: 9px; right: 22px; width: 9px; height: 9px; border-radius: 50%; background: var(--oxblood); }
 .icon { width: 30px; height: 30px; display: block; overflow: visible; }
@@ -273,61 +275,56 @@ dialog textarea.riff-answer { min-height: 84px; margin-bottom: 0; }
 @keyframes shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
 .subs { justify-content: flex-start !important; }
 
-/* ---------- Looks: shared type ---------- */
-html body { font-size: 18px; line-height: 1.45; }
-html :is(.btn, .chip, .link, .key) { font: 400 16px/1.3 var(--body); letter-spacing: 0; }
+/* ---------- Looks: shared softness ---------- */
+html body { font-size: 18px; line-height: 1.5; }
+html :is(.btn, .chip, .link, .key) { font: 400 16px/1.3 var(--body); letter-spacing: 0; border-color: transparent; border-radius: 24px 20px 26px 19px / 21px 25px 19px 24px; }
+html :is(.btn.quiet, .chip, .key) { border-color: transparent; background: var(--petal); color: var(--ink); }
+html .chip[aria-pressed="true"] { background: var(--board); color: var(--on-board); }
+html .link { background: none; color: var(--soft); }
+html #pile.over { background: var(--oxblood); color: var(--on-red); }
+html :is(.card, .match, .prompt, textarea.field) { border-color: transparent; background: var(--petal); border-radius: 26px 22px 28px 20px / 22px 28px 20px 26px; }
 html :is(.eyebrow, .caps, h3, .tag, .band) { font: 400 14px/1.5 var(--body); letter-spacing: 0; }
-html #tabs button { font: 400 13px/1.2 var(--body); letter-spacing: 0; opacity: .8; }
-html :is(h1, h2, .clock, textarea.title-field) { font-family: var(--title); font-style: normal; letter-spacing: 0; }
+html #tabs button { font: 400 13px/1.2 var(--body); letter-spacing: 0; opacity: .85; background: none; }
+html #tabs button[aria-current="page"] { opacity: 1; color: var(--oxblood); }
+html .icon * { stroke-width: 1.25; }
+html :is(h1, h2, .clock, textarea.title-field) { font-family: var(--title); font-weight: 400; font-style: normal; letter-spacing: 0; }
+html #tabs .mark { font-weight: 400; }
 html :is(.ital, .prompt, #notice) { font-family: var(--body); font-style: normal; font-size: 17px; }
 html .field::placeholder { font-style: normal; }
-html h1 { font-size: 38px; }
-header { background: var(--rail); color: var(--on-rail); border-bottom: 0; }
-header .eyebrow { color: inherit; opacity: .85; }
+html h1 { font-size: 36px; }
+html[data-look="dusk"] :is(h1, h2, #tabs .mark, .ln[data-depth="0"]) { font-style: italic; }
+header { border-bottom: 0; }
+html dialog { border: 0; box-shadow: 0 10px 50px rgba(60, 40, 50, .22); }
+dialog::backdrop { background: rgba(70, 55, 64, .3); }
+#composer { border-top: 0; }
+.pile { border-top: 0; }
+/* The thread fades away at both ends instead of being cut by a line. */
+#view.room-catch { -webkit-mask-image: linear-gradient(transparent, #000 34px calc(100% - 20px), transparent); mask-image: linear-gradient(transparent, #000 34px calc(100% - 20px), transparent); }
 
-/* ---------- Looks: the branches. Lines are drawn by thread() in app.js, from each thought to the ones under it. ---------- */
+/* ---------- The branches: thin stems, drawn by thread() in app.js, from each thought to the ones under it ---------- */
 .spurt { position: relative; }
+.spurt:not(.live) { opacity: .6; }
 .t1 { --t: var(--t1); } .t2 { --t: var(--t2); } .t3 { --t: var(--t3); } .t4 { --t: var(--t4); }
 .threads { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.threads path { fill: none; stroke: var(--t); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-.ln { padding: 7px 0 7px calc(var(--d, 0) * 26px + 32px); }
-.ln .dot { left: calc(var(--d, 0) * 26px - 8px); width: 38px; max-height: 46px; }
+.threads path { fill: none; stroke: var(--t); stroke-width: 1.15; stroke-linecap: round; stroke-linejoin: round; }
+.threads .leaf { fill: var(--t); stroke: none; opacity: .55; }
+.ln { padding: 7px 0 7px calc(var(--d, 0) * 26px + 34px); }
+.ln .dot { left: calc(var(--d, 0) * 26px - 8px); width: 40px; max-height: 46px; }
 .ln .dot::before { content: none; }
-.ln .dot svg { position: absolute; left: 9px; top: 9px; width: 21px; height: 21px; overflow: visible; color: var(--t); }
-.ln .dot svg * { fill: var(--ground); stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.ln .dot svg .ink { fill: currentColor; }
-.ln .dot svg .open { fill: none; }
-.ln[data-depth="0"] { font: 400 27px/1.25 var(--title); padding-left: 42px; padding-top: 10px; }
-.ln[data-depth="0"] .dot { left: -8px; width: 48px; }
-.ln[data-depth="0"] .dot svg { left: 6px; top: 7px; width: 34px; height: 34px; }
+.ln .dot svg { position: absolute; left: 10px; top: 11px; width: 19px; height: 19px; overflow: visible; color: var(--t); }
+.ln .dot svg * { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.ln .dot svg .tint { fill: currentColor; fill-opacity: .3; stroke: none; }
+.ln .dot svg .ink { fill: currentColor; stroke: none; }
+.ln[data-depth="0"] { font: 400 var(--big)/1.25 var(--title); padding: 9px 0 9px 46px; }
+.ln[data-depth="0"] .dot { left: -8px; width: 52px; max-height: 54px; }
+.ln[data-depth="0"] .dot svg { left: 5px; top: 5px; width: 39px; height: 39px; }
+.ln[data-depth="0"] .dot svg * { stroke-width: 1; }
 .ln.on { background: none; box-shadow: none; }
-.ln.on :is(.words, #edit) { background: var(--card); box-shadow: 0 0 0 5px var(--card), 0 0 0 7px var(--t); border-radius: 6px; }
+.ln.on #edit { background: var(--petal); box-shadow: 0 0 9px 9px var(--petal); border-radius: 14px; }
 #under { font-size: 14px; }
-.kb #pane { border-top: var(--top) solid var(--rail); padding-top: 0 !important; }
-
-/* Scraps: every thought is a slip of paper on a gingham cloth, joined by stitching. */
-html[data-look="scraps"] #pane { background-image: linear-gradient(rgba(255,255,255,.2) 50%, transparent 50%), linear-gradient(90deg, rgba(255,255,255,.2) 50%, transparent 50%); background-size: 44px 44px; }
-html[data-look="scraps"] #composer { background: var(--card); border-top: 0; }
-html[data-look="scraps"] .threads path { stroke: #b3243a; stroke-width: 2.2; stroke-dasharray: 7 6; }
-html[data-look="scraps"] .ln .words { display: table; background: var(--t); padding: 7px 15px 8px; clip-path: polygon(0 5%, 22% 0, 51% 3%, 78% 0, 100% 4%, 99.2% 52%, 100% 96%, 71% 100%, 38% 97%, 1% 100%, .6% 48%); transform: rotate(var(--tilt, 0deg)); transform-origin: 0 50%; }
-html[data-look="scraps"] .ln:not([data-depth="0"]) .words { background: var(--card); }
-html[data-look="scraps"] .ln .dot svg { color: #b3243a; }
-html[data-look="scraps"] .ln .dot svg * { fill: var(--card); }
-html[data-look="scraps"] .ln .dot svg .ink { fill: currentColor; }
-html[data-look="scraps"] .ln .dot svg .open { fill: none; }
-html[data-look="scraps"] .ln[data-depth="0"] { font-size: 23px; }
-html[data-look="scraps"] .ln.on #edit { padding: 7px 15px 8px; box-shadow: 0 0 0 5px var(--card), 0 0 0 7px #b3243a; }
-html[data-look="scraps"] .spurt { opacity: 1; }
-html[data-look="scraps"] .spurt:not(.live) { opacity: .72; }
-
-/* Stars: thoughts are stars, and the branches are the constellation. */
-html[data-look="stars"] #pane { background-image: radial-gradient(circle at 30px 40px, rgba(255,243,214,.4) 1px, transparent 1.6px), radial-gradient(circle at 150px 118px, rgba(165,202,255,.4) 1.2px, transparent 1.8px), radial-gradient(circle at 96px 196px, rgba(255,243,214,.3) .8px, transparent 1.4px), radial-gradient(circle at 214px 30px, rgba(255,159,179,.4) .9px, transparent 1.5px); background-size: 310px 290px; }
-html[data-look="stars"] #composer { background: var(--rail); border-top: 0; }
-html[data-look="stars"] .threads path { stroke-width: 1.6; opacity: .75; }
-html[data-look="stars"] .ln[data-depth="0"] { color: var(--t); }
-html[data-look="stars"] .spurt:not(.live) { opacity: .62; }
+.kb #pane { padding-top: var(--top) !important; }
 @media (max-width: 640px) {
-  html h1 { font-size: 32px; }
+  html h1 { font-size: 31px; }
   html header .eyebrow { font-size: 14px; }
   html #app :is(.key, #pile) { font-size: 15px; }
 }

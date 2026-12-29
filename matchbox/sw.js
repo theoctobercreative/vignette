@@ -1,9 +1,9 @@
 // Keeps the app working offline. Bump VERSION whenever any file below changes,
 // otherwise installed copies keep the old one. Nothing you write is stored here.
-const VERSION = 'matchbox-8';
+const VERSION = 'matchbox-9';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest',
-  'fonts/mystery-quest.woff2', 'fonts/delius.woff2', 'fonts/cherry-swash.woff2', 'fonts/averia-serif.woff2',
-  'fonts/emilys-candy.woff2', 'fonts/life-savers.woff2', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+  'fonts/rosarivo.woff2', 'fonts/rosarivo-italic.woff2', 'fonts/la-belle-aurore.woff2', 'fonts/gowun-batang.woff2',
+  'fonts/over-the-rainbow.woff2', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION)

@@ -1,11 +1,9 @@
 Fonts in this folder, each under the SIL Open Font License 1.1 (text below):
 
-Mystery Quest: Copyright (c) 2012 by Font Diner, Inc DBA Sideshow (diner@fontdiner.com) with Reserved Font Name "Mystery Quest"
-Delius: Copyright (c) 2010 by Natalia Raices
-Cherry Swash: Copyright (c) 2012, Natalia Kasatkina (kasatkinanataliya@gmail.com)
-Averia Serif Libre: Copyright (c) 2011, Dan Sayers (i@iotic.com), with Reserved Font Name 'Averia' and 'Averia Libre'
-Emilys Candy: Copyright (c) 2012 by Font Diner, Inc DBA Neapolitan (diner@fontdiner.com) with Reserved Font Name "Emilys Candy"
-Life Savers: Copyright 2012 The Life Savers Project Authors (https://github.com/googlefonts/life-savers)
+Rosarivo: Copyright (c) 2011, UGR Design (www.ugrdesign.com.ar), with Reserved Font Names "Rosarivo", "Rosarivo Pro", "Rosarivo UGR"
+La Belle Aurore: Copyright (c) 2010, Kimberly Geswein (kimberlygeswein.com)
+Over the Rainbow: Copyright (c) 2010, Kimberly Geswein (kimberlygeswein.com)
+Gowun Batang: Copyright 2021 The Gowun Batang Project Authors (https://github.com/yangheeryu/Gowun-Batang)
 
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

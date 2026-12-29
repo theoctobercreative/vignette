@@ -772,25 +772,23 @@ addEventListener('pointercancel', () => endDrag(false));
 
 /* ---------- Drawing: a doodle at the head of each spurt, and a wobbly line out to every branch ---------- */
 const hash = id => { let h = 7; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
-const HEADS = {
-  doodle: [
-    '<path d="M8 13 9 4l6 4h4l6-4 1 9c2 8-2 14-9 14S6 21 8 13z"/><path class="open" d="M12 15v1M21 15v1M15 19.500l2 1.500 2-1.500M4 18l5 1M4 23l5-1M30 18l-5 1M30 23l-5-1"/>',
-    '<path d="M16 28C4 20 3 12 7 8c4-3 8 0 9 4 2-5 6-7 10-3 4 5 0 12-10 19z"/><path class="open" d="M9 12c0-1 1-2 2-2"/>',
-    '<path d="M16 14C11 6 4 5 3 11c-1 7 6 9 13 4 7 5 14 3 13-4-1-6-8-5-13 3z"/><path d="M14 17 8 29M18 17l7 11"/><circle cx="16" cy="14.500" r="3"/>',
-    '<path d="M10 13h12l1 8c0 5-3 8-7 8s-7-3-7-8z"/><path d="M3 14C4 5 11 2 16 3c6-1 12 3 13 11-9 3-18 3-26 0z"/><circle class="ink" cx="11" cy="9" r="1.200"/><circle class="ink" cx="19" cy="7.500" r="1.200"/><circle class="ink" cx="23" cy="11" r="1.200"/>'],
-  stars: [
-    '<path d="M21 3C10 2 3 10 5 19c2 8 12 12 21 6-8 0-12-5-12-11 0-5 3-9 7-11z"/><path class="open" d="M9 14c1-1 2-1 3 0M10 20c1 1 3 1 4 0"/>',
-    '<path d="M16 2l4 9 10 1-8 7 3 10-9-5-9 5 3-10-8-7 10-1z"/><path class="open" d="M13 15v1M19 15v1M14 19c1 1 3 1 4 0"/>',
-    '<circle cx="16" cy="16" r="7.500"/><path class="open" d="M16 1v4M16 27v4M1 16h4M27 16h4M5 5l3 3M24 24l3 3M27 5l-3 3M8 24l-3 3M13.500 14.500v1M18.500 14.500v1M14 18.500c1 1 3 1 4 0"/>'],
-};
-HEADS.scraps = ['<circle cx="16" cy="16" r="12"/><circle class="open" cx="16" cy="16" r="8.500"/><circle class="ink" cx="13" cy="13" r="1.200"/><circle class="ink" cx="19" cy="13" r="1.200"/><circle class="ink" cx="13" cy="19" r="1.200"/><circle class="ink" cx="19" cy="19" r="1.200"/>', HEADS.doodle[2], HEADS.doodle[1]];
-const BUDS = {
-  doodle: ['<path d="M5 17C6 7 15 4 27 5c1 12-4 21-14 20-5 0-8-4-8-8z"/><path class="open" d="M4 28c5-8 10-12 17-17"/>', '<path d="M16 27C6 20 5 13 9 9c3-2 6 0 7 4 1-5 5-6 8-3 4 4 0 11-8 17z"/>', '<circle cx="16" cy="16" r="8"/>'],
-  scraps: ['<circle cx="16" cy="16" r="9"/><path class="open" d="M12 12l8 8M20 12l-8 8"/>'],
-  stars: ['<path class="ink" d="M16 4c1 8 4 11 12 12-8 1-11 4-12 12-1-8-4-11-12-12 8-1 11-4 12-12z"/>', '<circle class="ink" cx="16" cy="16" r="5"/>'],
-};
+const HEADS = [
+  // lily of the valley
+  '<path class="tint" d="M7 30C1 21 3 11 9 5c4 8 4 17-2 25z"/><path d="M7 30C1 21 3 11 9 5c4 8 4 17-2 25zM8 30C10 18 15 8 25 5M14 14c1 1 2 2 2 3M19 9c1 1 2 2 2 3M25 5c1 1 1.500 2 1.500 3"/><path class="tint" d="M13 17c2-1 5-1 6 1 0 2 1 3 1 4-2-1-3 0-4 1-1-1-2-1-4 0 1-2 1-4 1-6zM18 12c2-1 5-1 6 1 0 2 1 3 1 4-2-1-3 0-4 1-1-1-2-1-4 0 1-2 1-4 1-6zM24 8c2-1 4-1 5 1 0 1 1 2 1 3-2-1-3 0-3 1-1-1-2-1-4 0 1-2 1-3 1-5z"/><path d="M13 17c2-1 5-1 6 1 0 2 1 3 1 4-2-1-3 0-4 1-1-1-2-1-4 0 1-2 1-4 1-6zM18 12c2-1 5-1 6 1 0 2 1 3 1 4-2-1-3 0-4 1-1-1-2-1-4 0 1-2 1-4 1-6z"/>',
+  // moth
+  '<path class="tint" d="M16 13C11 5 4 5 2 8c0 6 4 10 12 10-5 1-7 5-5 9 4 0 6-4 7-8 1 4 3 8 7 8 2-4 0-8-5-9 8 0 12-4 12-10-2-3-9-3-14 5z"/><path d="M16 13C11 5 4 5 2 8c0 6 4 10 12 10-5 1-7 5-5 9 4 0 6-4 7-8 1 4 3 8 7 8 2-4 0-8-5-9 8 0 12-4 12-10-2-3-9-3-14 5zM16 12v10M16 12c-1-4-3-6-5-7M16 12c1-4 3-6 5-7M7 11c1 1 2 1 3 0M22 11c1 1 2 1 3 0"/>',
+  // garden rose
+  '<path class="tint" d="M16 4c5-2 10 2 10 7 2 5-2 10-8 10C11 23 5 18 6 12 6 7 11 3 16 4z"/><path d="M16 4c5-2 10 2 10 7 2 5-2 10-8 10C11 23 5 18 6 12 6 7 11 3 16 4zM16 13c-1-2 2-4 4-2 2 3-1 6-4 6-4 0-6-5-3-8 4-4 10-1 10 4M16 22c0 3 0 6-1 9M15 28c-3-3-6-3-8-2 2 3 5 4 8 2z"/>',
+  // sleeping moon
+  '<path class="tint" d="M21 4C11 3 4 10 6 19c2 8 12 11 20 5-8 0-12-4-12-10 0-5 3-8 7-10z"/><path d="M21 4C11 3 4 10 6 19c2 8 12 11 20 5-8 0-12-4-12-10 0-5 3-8 7-10zM8.500 15c1 1 2 1 3 0M10 20c1 1 2 1 3 .500M24 10v3M22.500 11.500h3"/>',
+];
+const BUDS = [
+  '<path class="tint" d="M6 21C5 12 13 6 26 7c1 12-7 20-20 14z"/><path d="M4 26c5-7 10-12 17-15"/>',
+  '<path class="tint" d="M16 15c-7-2-7-10-1-11 6 0 7 6 2 11 5-5 12-3 11 3-2 5-9 3-11-2 1 7-3 12-8 9-4-4 1-9 7-10z"/><circle class="ink" cx="16.500" cy="15.500" r="1.800"/>',
+  '<path class="tint" d="M16 27C9 23 7 13 15 5c9 6 10 16 1 22z"/>',
+];
 function mark(l, depth) {
-  const set = (depth ? BUDS : HEADS)[document.documentElement.dataset.look] || BUDS.doodle;
+  const set = depth ? BUDS : HEADS;
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 32 32');
   svg.innerHTML = set[hash(l.id) % set.length];
@@ -800,26 +798,26 @@ function mark(l, depth) {
 function thread(block) {
   const svg = block.querySelector('.threads'), box = block.getBoundingClientRect(), at = [];
   if (!svg || !box.width) return;
-  const straight = document.documentElement.dataset.look === 'stars', out = [];
+  const out = [];
   for (const row of block.querySelectorAll('.ln')) {
     const m = row.querySelector('.dot svg').getBoundingClientRect(), depth = +row.dataset.depth;
     const x = m.left - box.left + m.width / 2, y = m.top - box.top + m.height / 2;
     at.length = depth;
     const p = at[depth - 1];
-    if (p && straight) {
-      const d = Math.hypot(x - p.lx, y - p.last) || 1, off = p.last === p.y ? p.r : 0;   // start at the edge of the mark, not across its face
-      out.push(`M${p.lx + (x - p.lx) / d * off} ${p.last + (y - p.last) / d * off}L${x} ${y}`);
-      p.last = y; p.lx = x;
-    } else if (p) {
-      // Every branch follows the same wavering stem down from its parent, so they overlap exactly, then turns out to its thought.
-      const stem = t => p.x + Math.sin((t - p.y) / 21) * 1.4, turn = Math.max(p.y + p.r, y - 17);
-      let d = `M${p.x} ${p.y + p.r}`;
-      for (let t = p.y + p.r + 6; t < turn; t += 6) d += `L${stem(t)} ${t}`;
-      out.push(d + `L${stem(turn)} ${turn}Q${p.x} ${y - 1} ${x - m.width / 2 - 1} ${y + hash(row.dataset.id) % 3 - 1}`);
+    if (p) {
+      // Every branch follows the same wandering stem down from its parent, so they overlap exactly, then drifts out to its thought.
+      const start = p.y + p.r + 2, stem = t => p.x + Math.sin((t - start) / 26) * 2.6, turn = Math.max(start, y - 24), h = hash(row.dataset.id);
+      let d = `M${p.x} ${start}`;
+      for (let t = start + 4; t < turn; t += 4) d += `L${stem(t)} ${t}`;
+      out.push(`<path d="${d}L${stem(turn)} ${turn}C${stem(turn) - 1} ${turn + 13} ${x - m.width / 2 - 9} ${y + 3} ${x - m.width / 2 + 1} ${y + 1}"/>`);
+      if (h % 3 && turn - start > 14) {
+        const t = turn - 5, side = h % 2 ? 1 : -1, lx = stem(t);
+        out.push(`<path class="leaf" d="M${lx} ${t}q${side * 1} -6 ${side * 8} -8q${side * 1} 7 ${side * -8} 8z"/>`);
+      }
     }
-    at[depth] = { x, y, last: y, lx: x, r: m.height / 2 };
+    at[depth] = { x, y, r: m.height / 2 };
   }
-  svg.innerHTML = out.map(d => `<path d="${d}"/>`).join('');
+  svg.innerHTML = out.join('');
 }
 const rethread = new ResizeObserver(list => { for (const e of list) if (e.target.isConnected) thread(e.target); });
 
@@ -1102,7 +1100,7 @@ function keeping() {
     pick('Start a new spurt after', [[10, '10 min away'], [30, '30 min'], [60, '1 hour'], [180, '3 hours']], prefs.gap, v => { prefs.gap = v; }),
     pick('Shop hours timer', [[false, 'Off'], [true, 'On']], prefs.shop, v => { prefs.shop = v; if (!v && sub === 'shop') sub = 'box'; }),
     el('p', { className: 'caps', textContent: 'The look' }),
-    el('div', { className: 'chips' }, [['doodle', 'Doodle'], ['scraps', 'Scraps'], ['stars', 'Stars']].map(([id, label]) => el('button', { type: 'button', className: 'chip',
+    el('div', { className: 'chips' }, [['petal', 'Petal'], ['dusk', 'Dusk'], ['moss', 'Moss']].map(([id, label]) => el('button', { type: 'button', className: 'chip',
       textContent: label, ariaPressed: String(look === id), onclick: () => { document.documentElement.dataset.look = id; localStorage.setItem(KEY + '-look', id); keeping(); } }))),
     el('p', { className: 'caps', textContent: 'Categories, separated by commas' }), drawers,
     el('p', { className: 'caps', style: 'margin-top:24px', textContent: 'A copy for safekeeping' }),
