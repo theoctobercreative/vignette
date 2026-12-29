@@ -709,7 +709,7 @@ for (const how of ['out', 'in', 'up', 'down', 'aside', 'delete', 'done']) {
 
 /* ---------- Dragging by the dot: up and down to reorder, left and right to change what it sits under ---------- */
 let drag = null;
-const STEP = 22;   // one level of indent, matching the stylesheet
+const STEP = 26;   // one level of indent, matching the stylesheet
 function startDrag(e, id) {
   if (e.button) return;
   e.preventDefault(); e.stopPropagation();
@@ -770,20 +770,80 @@ addEventListener('pointermove', e => {
 addEventListener('pointerup', () => endDrag(true));
 addEventListener('pointercancel', () => endDrag(false));
 
+/* ---------- Drawing: a doodle at the head of each spurt, and a wobbly line out to every branch ---------- */
+const hash = id => { let h = 7; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+const HEADS = {
+  doodle: [
+    '<path d="M8 13 9 4l6 4h4l6-4 1 9c2 8-2 14-9 14S6 21 8 13z"/><path class="open" d="M12 15v1M21 15v1M15 19.500l2 1.500 2-1.500M4 18l5 1M4 23l5-1M30 18l-5 1M30 23l-5-1"/>',
+    '<path d="M16 28C4 20 3 12 7 8c4-3 8 0 9 4 2-5 6-7 10-3 4 5 0 12-10 19z"/><path class="open" d="M9 12c0-1 1-2 2-2"/>',
+    '<path d="M16 14C11 6 4 5 3 11c-1 7 6 9 13 4 7 5 14 3 13-4-1-6-8-5-13 3z"/><path d="M14 17 8 29M18 17l7 11"/><circle cx="16" cy="14.500" r="3"/>',
+    '<path d="M10 13h12l1 8c0 5-3 8-7 8s-7-3-7-8z"/><path d="M3 14C4 5 11 2 16 3c6-1 12 3 13 11-9 3-18 3-26 0z"/><circle class="ink" cx="11" cy="9" r="1.200"/><circle class="ink" cx="19" cy="7.500" r="1.200"/><circle class="ink" cx="23" cy="11" r="1.200"/>'],
+  stars: [
+    '<path d="M21 3C10 2 3 10 5 19c2 8 12 12 21 6-8 0-12-5-12-11 0-5 3-9 7-11z"/><path class="open" d="M9 14c1-1 2-1 3 0M10 20c1 1 3 1 4 0"/>',
+    '<path d="M16 2l4 9 10 1-8 7 3 10-9-5-9 5 3-10-8-7 10-1z"/><path class="open" d="M13 15v1M19 15v1M14 19c1 1 3 1 4 0"/>',
+    '<circle cx="16" cy="16" r="7.500"/><path class="open" d="M16 1v4M16 27v4M1 16h4M27 16h4M5 5l3 3M24 24l3 3M27 5l-3 3M8 24l-3 3M13.500 14.500v1M18.500 14.500v1M14 18.500c1 1 3 1 4 0"/>'],
+};
+HEADS.scraps = ['<circle cx="16" cy="16" r="12"/><circle class="open" cx="16" cy="16" r="8.500"/><circle class="ink" cx="13" cy="13" r="1.200"/><circle class="ink" cx="19" cy="13" r="1.200"/><circle class="ink" cx="13" cy="19" r="1.200"/><circle class="ink" cx="19" cy="19" r="1.200"/>', HEADS.doodle[2], HEADS.doodle[1]];
+const BUDS = {
+  doodle: ['<path d="M5 17C6 7 15 4 27 5c1 12-4 21-14 20-5 0-8-4-8-8z"/><path class="open" d="M4 28c5-8 10-12 17-17"/>', '<path d="M16 27C6 20 5 13 9 9c3-2 6 0 7 4 1-5 5-6 8-3 4 4 0 11-8 17z"/>', '<circle cx="16" cy="16" r="8"/>'],
+  scraps: ['<circle cx="16" cy="16" r="9"/><path class="open" d="M12 12l8 8M20 12l-8 8"/>'],
+  stars: ['<path class="ink" d="M16 4c1 8 4 11 12 12-8 1-11 4-12 12-1-8-4-11-12-12 8-1 11-4 12-12z"/>', '<circle class="ink" cx="16" cy="16" r="5"/>'],
+};
+function mark(l, depth) {
+  const set = (depth ? BUDS : HEADS)[document.documentElement.dataset.look] || BUDS.doodle;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 32 32');
+  svg.innerHTML = set[hash(l.id) % set.length];
+  return svg;
+}
+// Draws the lines inside one spurt, measured from where its marks have landed on the page.
+function thread(block) {
+  const svg = block.querySelector('.threads'), box = block.getBoundingClientRect(), at = [];
+  if (!svg || !box.width) return;
+  const straight = document.documentElement.dataset.look === 'stars', out = [];
+  for (const row of block.querySelectorAll('.ln')) {
+    const m = row.querySelector('.dot svg').getBoundingClientRect(), depth = +row.dataset.depth;
+    const x = m.left - box.left + m.width / 2, y = m.top - box.top + m.height / 2;
+    at.length = depth;
+    const p = at[depth - 1];
+    if (p && straight) {
+      const d = Math.hypot(x - p.lx, y - p.last) || 1, off = p.last === p.y ? p.r : 0;   // start at the edge of the mark, not across its face
+      out.push(`M${p.lx + (x - p.lx) / d * off} ${p.last + (y - p.last) / d * off}L${x} ${y}`);
+      p.last = y; p.lx = x;
+    } else if (p) {
+      // Every branch follows the same wavering stem down from its parent, so they overlap exactly, then turns out to its thought.
+      const stem = t => p.x + Math.sin((t - p.y) / 21) * 1.4, turn = Math.max(p.y + p.r, y - 17);
+      let d = `M${p.x} ${p.y + p.r}`;
+      for (let t = p.y + p.r + 6; t < turn; t += 6) d += `L${stem(t)} ${t}`;
+      out.push(d + `L${stem(turn)} ${turn}Q${p.x} ${y - 1} ${x - m.width / 2 - 1} ${y + hash(row.dataset.id) % 3 - 1}`);
+    }
+    at[depth] = { x, y, last: y, lx: x, r: m.height / 2 };
+  }
+  svg.innerHTML = out.map(d => `<path d="${d}"/>`).join('');
+}
+const rethread = new ResizeObserver(list => { for (const e of list) if (e.target.isConnected) thread(e.target); });
+
 function lineRow({ l, depth }) {
   const on = editing === l.id;
-  const dot = el('span', { className: 'dot', ariaHidden: 'true', onpointerdown: e => startDrag(e, l.id) });
+  const dot = el('span', { className: 'dot', ariaHidden: 'true', onpointerdown: e => startDrag(e, l.id) }, mark(l, depth));
   dot.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
   const row = el('div', { className: 'ln' + (on ? ' on' : '') }, dot, on ? editBox(l) : el('span', { className: 'words', textContent: l.text }));
   row.dataset.id = l.id; row.dataset.spurt = l.spurt || ''; row.dataset.depth = depth;
   row.style.setProperty('--d', Math.min(depth, 6));
+  row.style.setProperty('--tilt', (hash(l.id) % 5 - 2) * .45 + 'deg');
   if (l.photo) getPhoto(l.photo).then(src => src && row.append(el('img', { src, alt: '' })));
   return row;
 }
 function spurtBlock(s, live) {
   const t = tree(s.id);
   if (!t.length) return null;
-  return el('section', { className: 'spurt' + (live ? ' live' : '') }, el('p', { className: 'caps', textContent: when(s.started) }), t.map(lineRow));
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'threads'); svg.setAttribute('aria-hidden', 'true');
+  // Spurts take turns with the colors, so neighbors never match.
+  const n = state.spurts.filter(x => x.started < s.started).length % 4 + 1;
+  const block = el('section', { className: 'spurt t' + n + (live ? ' live' : '') }, svg, el('p', { className: 'caps', textContent: when(s.started) }), t.map(lineRow));
+  rethread.observe(block);
+  return block;
 }
 function catchRoom() {
   const out = [], old = state.spurts.filter(s => s.id !== here.spurt).sort((a, b) => a.started - b.started).slice(-20);
@@ -794,7 +854,7 @@ function catchRoom() {
   else if (last) out.push(el('div', { className: 'row again' }, btn('Continue this one', () => { here.spurt = last.id; here.parent = null; touchHere(); render(); drawComposer(); focusLine(); }, 'link')));
   if (pileOpen) {
     const pile = tree(null);
-    out.push(el('section', { className: 'spurt live pile' }, el('p', { className: 'caps', textContent: 'Loose pile' }),
+    out.push(el('section', { className: 'spurt live pile t2' }, el('p', { className: 'caps', textContent: 'Loose pile' }),
       pile.length ? pile.map(lineRow) : el('p', { className: 'muted small', textContent: 'Nothing set aside yet.' })));
   }
   return out;
@@ -1042,7 +1102,7 @@ function keeping() {
     pick('Start a new spurt after', [[10, '10 min away'], [30, '30 min'], [60, '1 hour'], [180, '3 hours']], prefs.gap, v => { prefs.gap = v; }),
     pick('Shop hours timer', [[false, 'Off'], [true, 'On']], prefs.shop, v => { prefs.shop = v; if (!v && sub === 'shop') sub = 'box'; }),
     el('p', { className: 'caps', textContent: 'The look' }),
-    el('div', { className: 'chips' }, [['plain', 'Plain'], ['garden', 'Garden'], ['october', 'October']].map(([id, label]) => el('button', { type: 'button', className: 'chip',
+    el('div', { className: 'chips' }, [['doodle', 'Doodle'], ['scraps', 'Scraps'], ['stars', 'Stars']].map(([id, label]) => el('button', { type: 'button', className: 'chip',
       textContent: label, ariaPressed: String(look === id), onclick: () => { document.documentElement.dataset.look = id; localStorage.setItem(KEY + '-look', id); keeping(); } }))),
     el('p', { className: 'caps', textContent: 'Categories, separated by commas' }), drawers,
     el('p', { className: 'caps', style: 'margin-top:24px', textContent: 'A copy for safekeeping' }),
@@ -1096,6 +1156,7 @@ function render(stay) {
     view.className = 'room-catch';
     const top = view.scrollTop;
     redrawing = true; view.replaceChildren(...catchRoom().filter(Boolean)); redrawing = false;
+    document.querySelectorAll('.spurt').forEach(thread);
     drawComposer();
     view.scrollTop = editing || stay === true ? top : view.scrollHeight;
     return;

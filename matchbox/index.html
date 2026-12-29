@@ -5,8 +5,8 @@
 <title>spark</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Type first, sort later.">
-<meta name="theme-color" content="#eee7e0" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#323031" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#2c4fae" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111737" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -14,7 +14,11 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" type="image/png" href="icon-192.png">
-<script>document.documentElement.dataset.look = localStorage.getItem('october-matchbox-look') || 'plain';</script>
+<script>
+  // The look picked in Settings. Until then, a phone set to dark gets the night sky.
+  const look = localStorage.getItem('october-matchbox-look');
+  document.documentElement.dataset.look = ['doodle', 'scraps', 'stars'].includes(look) ? look : matchMedia('(prefers-color-scheme: dark)').matches ? 'stars' : 'doodle';
+</script>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
