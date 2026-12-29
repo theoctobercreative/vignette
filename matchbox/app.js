@@ -220,7 +220,7 @@ async function syncNow() {
 }
 function syncSoon() { if (!cfg.token) return; clearTimeout(sync.timer); sync.timer = setTimeout(syncNow, 3000); }
 // Redraw after another device's changes arrive, but never out from under a field being typed in.
-const typing = () => dialog.open || /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) && $('view').contains(document.activeElement);
+const typing = () => dialog.open || drag || /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) && $('view').contains(document.activeElement);
 function refresh() { if (typing()) return; sync.stale = false; render(); }
 const syncLine = () => !cfg.token ? 'Off on this device.' : sync.error === 'offline' ? 'Waiting for a connection. Everything is safe here in the meantime.'
   : sync.error ? sync.error : cfg.last ? 'On. Last synced ' + (Date.now() - cfg.last < 90e3 ? 'just now' : daysSince(cfg.last) ? ago(cfg.last)
@@ -264,11 +264,16 @@ const mineTag = x => x.mine === true ? el('span', { className: 'tag mine', textC
   : x.mine === false ? el('span', { className: 'tag', textContent: 'For sale' }) : null;
 
 let noticeTimer;
-function notice(text) {
+function notice(text, undo) {
   const n = $('notice');
-  n.textContent = text; n.hidden = false;
+  n.replaceChildren(text); n.hidden = false;
+  if (undo) {
+    const b = btn('Undo', () => { n.hidden = true; undo(); }, 'undo');
+    b.onpointerdown = b.onmousedown = e => e.preventDefault();
+    n.append(b);
+  }
   clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => { n.hidden = true; }, 3600);
+  noticeTimer = setTimeout(() => { n.hidden = true; }, undo ? 7000 : 3600);
 }
 
 /* ---------- Dialogs ---------- */
@@ -467,8 +472,8 @@ try { Object.assign(here, JSON.parse(localStorage.getItem(HERE_KEY) || '{}')); }
 const saveHere = () => localStorage.setItem(HERE_KEY, JSON.stringify(here));
 const touchHere = () => { here.active = Date.now(); saveHere(); };
 const lineBy = id => state.lines.find(l => l.id === id);
-const linesOf = spurt => state.lines.filter(l => l.spurt === spurt).sort((a, b) => a.ord - b.ord);
-const loose = () => state.lines.filter(l => !l.spurt).sort((a, b) => b.ord - a.ord);
+const linesOf = spurt => state.lines.filter(l => (l.spurt || null) === (spurt || null)).sort((a, b) => a.ord - b.ord);
+const loose = () => linesOf(null);
 let pileOpen = false;
 
 // Coming back after a while starts a new spurt. The old one stays above, one tap from being continued.
@@ -482,14 +487,16 @@ function addLine(text) {
   const now = Date.now();
   if (!here.spurt) { const s = { id: uid(), started: now, name: null }; state.spurts.push(s); here.spurt = s.id; here.parent = null; }
   if (here.parent && !lineBy(here.parent)) here.parent = null;
-  state.lines.push({ id: uid(), spurt: here.spurt, parent: here.parent, text, at: now, ord: now, photo: here.photo });
+  state.lines.push({ id: uid(), spurt: here.spurt, parent: here.parent, text, at: now, ord: endOrd(here.spurt), photo: here.photo });
   here.photo = null; touchHere(); save();
 }
 function addLoose(text, from) {
   const now = Date.now();
-  state.lines.push({ id: uid(), spurt: null, parent: null, text, at: now, ord: now, photo: null, from: from || null });
+  state.lines.push({ id: uid(), spurt: null, parent: null, text, at: now, ord: endOrd(null), photo: null, from: from || null });
   save();
 }
+const endOrd = spurt => { const all = linesOf(spurt); return Math.max(Date.now(), all.length ? all[all.length - 1].ord + 1 : 0); };
+const newest = all => all.reduce((a, b) => (!a || b.at >= a.at ? b : a), null);
 const lastAtLevel = () => linesOf(here.spurt).filter(l => (l.parent || null) === (here.parent || null)).pop();
 function stepOut() {
   if (!here.parent) return false;
@@ -505,11 +512,9 @@ function tuck() {
     here.parent = above.id;
   } else {
     // Nothing typed yet, so the last line moves under the one before it.
-    const all = linesOf(here.spurt), last = all[all.length - 1];
-    if (!last) return nudge('tuck');
-    const above = all.filter(l => l !== last && (l.parent || null) === (last.parent || null)).pop();
-    if (!above) return nudge('tuck');
-    last.parent = above.id; here.parent = above.id; save();
+    const last = newest(linesOf(here.spurt));
+    if (!last || !moveIn(last)) return nudge('tuck');
+    here.parent = last.parent; save();
   }
   saveHere(); render(); drawComposer();
 }
@@ -517,10 +522,9 @@ function aside() {
   const box = $('line'), text = box.value.trim();
   if (text) { addLoose(text, here.spurt); box.value = ''; growLine(); }
   else {
-    const all = linesOf(here.spurt), last = all[all.length - 1];
-    if (!last || all.some(l => l.parent === last.id)) return nudge('aside');
-    if (here.parent === last.id) here.parent = last.parent || null;
-    last.from = last.spurt; last.spurt = null; last.parent = null; save(); saveHere();
+    const last = here.spurt && newest(linesOf(here.spurt));
+    if (!last) return nudge('aside');
+    setAside(last);
   }
   render(); drawComposer();
   const pile = $('pile'); pile.classList.remove('bump'); void pile.offsetWidth; pile.classList.add('bump');
@@ -532,6 +536,9 @@ function drawComposer() {
   let depth = 0; for (let x = p; x; x = x.parent && lineBy(x.parent)) depth++;
   $('under').textContent = p ? 'Under: ' + (p.text || 'a picture') : '';
   $('composer').style.setProperty('--d', Math.min(depth, 6));
+  const l = editing && lineBy(editing);
+  $('composer').classList.toggle('editing', !!l);
+  if (l) $('e-aside').textContent = l.spurt ? 'Aside' : 'Bring in';
   const n = loose().length;
   $('pile').textContent = n ? 'Loose pile · ' + n : 'Loose pile';
   $('pile').ariaExpanded = String(pileOpen);
@@ -543,24 +550,298 @@ function enterLine() {
   if (!text && !here.photo) { stepOut(); return; }   // Enter on an empty line steps back out one level
   addLine(text); box.value = ''; growLine(); render(); drawComposer();
 }
-const focusLine = () => { if (tab === 'catch' && !dialog.open) $('line').focus({ preventScroll: true }); };
+const focusLine = () => { if (tab === 'catch' && !dialog.open && !editing && !drag) $('line').focus({ preventScroll: true }); };
 const when = t => {
   const time = new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), d = daysSince(t);
   return d <= 0 ? 'Today, ' + time : d === 1 ? 'Yesterday, ' + time : new Date(t).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 };
-function lineRow(l, depth) {
-  const row = el('p', { className: 'ln' }, l.text);
+/* ---------- Rearranging: every move takes a line and everything under it ---------- */
+// The lines of one spurt (or the loose pile) in reading order, each with its depth and real parent.
+function tree(spurt) {
+  const all = linesOf(spurt), ids = new Set(all.map(l => l.id)), out = [], seen = new Set();
+  const visit = (l, depth, parent) => {
+    if (seen.has(l.id)) return;
+    seen.add(l.id); out.push({ l, depth, parent });
+    for (const k of all) if (k.parent === l.id) visit(k, depth + 1, l.id);
+  };
+  for (const l of all) if (!ids.has(l.parent)) visit(l, 0, null);
+  for (const l of all) visit(l, 0, null);   // two devices can tuck lines under each other; never let that hide them
+  return out;
+}
+const branch = l => {
+  const t = tree(l.spurt), i = t.findIndex(x => x.l === l);
+  let j = i + 1; while (j < t.length && t[j].depth > t[i].depth) j++;
+  return t.slice(i, j).map(x => x.l);
+};
+const spot = l => {
+  const t = tree(l.spurt), me = t.find(x => x.l === l), sibs = t.filter(x => x.parent === me.parent).map(x => x.l);
+  return { parent: me.parent, sibs, i: sibs.indexOf(l) };
+};
+// Puts a line under `parent`, right after the sibling `after` (null means first).
+function place(l, spurt, parent, after) {
+  const group = branch(l);
+  spurt = spurt || null;
+  if (parent && !lineBy(parent)) parent = null;
+  const sibs = tree(spurt).filter(x => x.parent === (parent || null) && x.l !== l).map(x => x.l);
+  const i = after ? sibs.findIndex(x => x.id === after) + 1 : 0;
+  for (const x of group) x.spurt = spurt;
+  l.parent = parent || null;
+  const prev = sibs[i - 1], next = sibs[i];
+  if (prev && next && next.ord - prev.ord < .01) {
+    sibs.splice(i, 0, l);
+    const base = sibs[0].ord; sibs.forEach((x, n) => { x.ord = base + n; });
+  } else l.ord = prev && next ? (prev.ord + next.ord) / 2 : prev ? prev.ord + 1 : next ? next.ord - 1 : l.ord;
+  if (here.parent && (lineBy(here.parent) || {}).spurt !== here.spurt) { here.parent = null; saveHere(); }
+}
+function moveIn(l) {
+  const { sibs, i } = spot(l);
+  if (!i) return false;
+  const under = tree(l.spurt).filter(x => x.parent === sibs[i - 1].id).pop();
+  place(l, l.spurt, sibs[i - 1].id, under && under.l.id); return true;
+}
+function moveOut(l, before) {
+  const { parent } = spot(l);
+  if (!parent) return false;
+  const up = spot(lineBy(parent));
+  place(l, l.spurt, up.parent, before ? (up.sibs[up.i - 1] || {}).id : parent); return true;
+}
+function moveUp(l) {
+  const { sibs, i } = spot(l);
+  if (!i) return moveOut(l, true);
+  place(l, l.spurt, spot(l).parent, (sibs[i - 2] || {}).id); return true;
+}
+function moveDown(l) {
+  const { parent, sibs, i } = spot(l);
+  if (i === sibs.length - 1) return moveOut(l);
+  place(l, l.spurt, parent, sibs[i + 1].id); return true;
+}
+// Remembers how some lines stood, and offers to put them back.
+function undoable(lines, text, act) {
+  const was = lines.map(l => ({ ...l }));
+  act(); save();
+  notice(text, () => {
+    for (const w of was) {
+      const l = lineBy(w.id);
+      if (l) { for (const k of Object.keys(l)) delete l[k]; Object.assign(l, w); } else state.lines.push({ ...w });
+    }
+    editing = null; save(); render(); focusLine();
+  });
+}
+function setAside(l) {
+  undoable(branch(l), 'Set aside.', () => { l.from = l.spurt; const pile = tree(null).filter(x => !x.parent).pop(); place(l, null, null, pile && pile.l.id); });
+}
+function bringIn(l) {
+  const to = here.spurt || (state.spurts.filter(s => linesOf(s.id).length).pop() || {}).id;
+  if (!to) return false;
+  const end = tree(to).filter(x => !x.parent).pop();
+  undoable(branch(l), 'Back in the spurt.', () => place(l, to, null, end && end.l.id));
+  return true;
+}
+// Deleting a line never takes the ones under it. They step up into its place.
+function removeLine(l, words) {
+  const kids = tree(l.spurt).filter(x => x.parent === l.id).map(x => x.l);
+  if (words != null) l.text = words;   // what undo should bring back
+  undoable([l, ...kids], 'Deleted.', () => {
+    const { parent } = spot(l);
+    let after = l.id;
+    for (const k of kids) { place(k, l.spurt, parent, after); after = k.id; }
+    if (here.parent === l.id) { here.parent = parent; saveHere(); }
+    state.lines = state.lines.filter(x => x !== l);
+  });
+}
+
+/* ---------- Editing: tap a line and type. Its tools replace the blank line until you are done. ---------- */
+let editing = null, wording = '', redrawing = false;
+function startEdit(id, caret) {
+  if (editing === id) return;
+  if (editing) endEdit(true);
+  const l = lineBy(id);
+  if (!l) return;
+  editing = id; wording = l.text;
+  render(); focusEdit(caret == null ? l.text.length : caret);
+}
+function focusEdit(caret) {
+  const box = $('edit');
+  if (!box) return;
+  box.focus({ preventScroll: true }); box.setSelectionRange(caret, caret);
+  box.closest('.ln').scrollIntoView({ block: 'nearest' });
+}
+function endEdit(quiet) {
+  const l = editing && lineBy(editing);
+  editing = null;
+  if (l && !l.text.trim() && !l.photo) removeLine(l, wording);
+  else if (l && l.text !== l.text.trim()) { l.text = l.text.trim(); save(); }
+  if (!quiet) { render(); focusLine(); }
+}
+function editBox(l) {
+  const box = el('textarea', { id: 'edit', rows: 1, value: l.text, ariaLabel: 'Edit this thought', autocapitalize: 'none', enterKeyHint: 'done' });
+  const size = () => { box.style.height = 'auto'; box.style.height = box.scrollHeight + 'px'; };
+  box.oninput = () => { const now = lineBy(l.id); if (now) { now.text = box.value.replace(/\n/g, ' '); touchHere(); save(); } size(); };
+  box.onkeydown = e => {
+    if (e.isComposing) return;
+    if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); endEdit(); }
+    else if (e.key === 'Tab') { e.preventDefault(); editMove(e.shiftKey ? 'out' : 'in'); }
+    else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); editMove(e.key === 'ArrowUp' ? 'up' : 'down'); }
+    else if (e.key === 'Backspace' && !box.value) { e.preventDefault(); endEdit(); }
+  };
+  box.onblur = () => { if (!redrawing) setTimeout(() => { if (editing === l.id && !drag && !dialog.open && document.hasFocus() && document.activeElement !== $('edit')) { editing = null; const now = lineBy(l.id); if (now && !now.text.trim() && !now.photo) removeLine(now, wording); render(); } }, 250); };
+  requestAnimationFrame(size);
+  return box;
+}
+function editMove(how) {
+  const l = lineBy(editing), box = $('edit');
+  if (!l || !box) return;
+  const caret = box.selectionStart;
+  if (!{ out: moveOut, in: moveIn, up: moveUp, down: moveDown }[how](l)) return nudge('e-' + how);
+  save(); render(); focusEdit(caret);
+}
+for (const how of ['out', 'in', 'up', 'down', 'aside', 'delete', 'done']) {
+  const b = $('e-' + how);
+  b.onpointerdown = b.onmousedown = e => e.preventDefault();
+  b.onclick = () => {
+    const l = lineBy(editing);
+    if (how === 'done' || !l) return endEdit();
+    if (how === 'delete') { editing = null; removeLine(l, wording && !l.text ? wording : null); render(); focusLine(); }
+    else if (how === 'aside') { if (l.spurt) setAside(l); else if (!bringIn(l)) return nudge('e-aside'); editing = null; render(); focusLine(); }
+    else editMove(how);
+  };
+}
+
+/* ---------- Dragging by the dot: up and down to reorder, left and right to change what it sits under ---------- */
+let drag = null;
+const STEP = 26;   // one level of indent, matching the stylesheet
+function startDrag(e, id) {
+  if (e.button) return;
+  e.preventDefault(); e.stopPropagation();
+  if (editing) { endEdit(true); drawComposer(); }   // no redraw here: replacing the dot under a finger would end the drag
+  const l = lineBy(id);
+  if (!l) return;
+  const group = new Set(branch(l).map(x => x.id)), rows = [...document.querySelectorAll('#view .ln')];
+  for (const r of rows) r.classList.toggle('lifted', group.has(r.dataset.id));
+  const me = rows.find(r => r.dataset.id === id);
+  drag = { l, x: e.clientX, y: e.clientY, depth: +me.dataset.depth, rows: rows.filter(r => !group.has(r.dataset.id)), moved: false, to: null,
+    mark: el('div', { className: 'drop', hidden: true }), scroll: 0 };
+  $('view').append(drag.mark);
+  drag.timer = setInterval(() => { if (drag.scroll) { $('view').scrollTop += drag.scroll; aim(drag.lastX, drag.lastY); } }, 16);
+}
+function aim(x, y) {
+  drag.lastX = x; drag.lastY = y;
+  const view = $('view'), box = view.getBoundingClientRect(), over = document.elementFromPoint(x, y);
+  drag.scroll = y < box.top + 40 ? -7 : y > box.bottom - 40 && y < box.bottom ? 7 : 0;
+  const pile = !!(over && over.closest('#pile'));
+  $('pile').classList.toggle('over', pile);
+  drag.mark.hidden = true; drag.to = pile ? { pile: true } : null;
+  if (pile || !drag.rows.length) return;
+  let best = null, gap = Infinity;
+  for (const r of drag.rows) { const b = r.getBoundingClientRect(), d = y < b.top ? b.top - y : y > b.bottom ? y - b.bottom : 0; if (d < gap) { gap = d; best = r; } }
+  const b = best.getBoundingClientRect(), mates = drag.rows.filter(r => r.dataset.spurt === best.dataset.spurt);
+  const i = mates.indexOf(best) + (y > b.top + b.height / 2 ? 1 : 0), prev = mates[i - 1], next = mates[i];
+  const depth = Math.max(next ? +next.dataset.depth : 0, Math.min(prev ? +prev.dataset.depth + 1 : 0, drag.depth + Math.round((x - drag.x) / STEP)));
+  // Walk up from the row above to find the parent, and the sibling to land after.
+  let parent = null, after = null;
+  for (let j = i - 1; j >= 0; j--) {
+    const d = +mates[j].dataset.depth;
+    if (d === depth && !after) after = mates[j].dataset.id;
+    if (d < depth) { parent = mates[j].dataset.id; break; }
+  }
+  drag.to = { spurt: best.dataset.spurt || null, parent, after };
+  const edge = prev && (!next || best === prev) ? prev.getBoundingClientRect().bottom : next.getBoundingClientRect().top;
+  drag.mark.style.top = edge - box.top + view.scrollTop - 1 + 'px';
+  drag.mark.style.left = b.left - box.left + Math.min(depth, 6) * STEP + 'px';
+  drag.mark.style.width = Math.max(60, b.width - Math.min(depth, 6) * STEP) + 'px';
+  drag.mark.hidden = false;
+}
+function endDrag(drop) {
+  if (!drag) return;
+  const { l, to, moved, mark, timer } = drag;
+  clearInterval(timer); mark.remove(); $('pile').classList.remove('over'); drag = null;
+  if (drop && moved && to && lineBy(l.id) === l) {
+    if (to.pile) { if (l.spurt) setAside(l); }
+    else undoable(branch(l), 'Moved.', () => place(l, to.spurt, to.parent, to.after));
+  }
+  render(true);
+  if (!moved && drop) startEdit(l.id); else focusLine();
+}
+addEventListener('pointermove', e => {
+  if (!drag) return;
+  if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+  drag.moved = true; aim(e.clientX, e.clientY);
+});
+addEventListener('pointerup', () => endDrag(true));
+addEventListener('pointercancel', () => endDrag(false));
+
+/* ---------- Drawing: a doodle at the head of each spurt, and a wobbly line out to every branch ---------- */
+const hash = id => { let h = 7; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+const HEADS = [
+  // lily of the valley
+  '<path class="tint" d="M7 30C1 21 3 11 9 5c4 8 4 17-2 25z"/><path d="M7 30C1 21 3 11 9 5c4 8 4 17-2 25zM8 30C10 18 15 8 25 5M14 14c1 1 2 2 2 3M19 9c1 1 2 2 2 3M25 5c1 1 1.500 2 1.500 3"/><path class="tint" d="M13 17c2-1 5-1 6 1 0 2 1 3 1 4-2-1-3 0-4 1-1-1-2-1-4 0 1-2 1-4 1-6zM18 12c2-1 5-1 6 1 0 2 1 3 1 4-2-1-3 0-4 1-1-1-2-1-4 0 1-2 1-4 1-6zM24 8c2-1 4-1 5 1 0 1 1 2 1 3-2-1-3 0-3 1-1-1-2-1-4 0 1-2 1-3 1-5z"/><path d="M13 17c2-1 5-1 6 1 0 2 1 3 1 4-2-1-3 0-4 1-1-1-2-1-4 0 1-2 1-4 1-6zM18 12c2-1 5-1 6 1 0 2 1 3 1 4-2-1-3 0-4 1-1-1-2-1-4 0 1-2 1-4 1-6z"/>',
+  // moth
+  '<path class="tint" d="M16 13C11 5 4 5 2 8c0 6 4 10 12 10-5 1-7 5-5 9 4 0 6-4 7-8 1 4 3 8 7 8 2-4 0-8-5-9 8 0 12-4 12-10-2-3-9-3-14 5z"/><path d="M16 13C11 5 4 5 2 8c0 6 4 10 12 10-5 1-7 5-5 9 4 0 6-4 7-8 1 4 3 8 7 8 2-4 0-8-5-9 8 0 12-4 12-10-2-3-9-3-14 5zM16 12v10M16 12c-1-4-3-6-5-7M16 12c1-4 3-6 5-7M7 11c1 1 2 1 3 0M22 11c1 1 2 1 3 0"/>',
+  // garden rose
+  '<path class="tint" d="M16 4c5-2 10 2 10 7 2 5-2 10-8 10C11 23 5 18 6 12 6 7 11 3 16 4z"/><path d="M16 4c5-2 10 2 10 7 2 5-2 10-8 10C11 23 5 18 6 12 6 7 11 3 16 4zM16 13c-1-2 2-4 4-2 2 3-1 6-4 6-4 0-6-5-3-8 4-4 10-1 10 4M16 22c0 3 0 6-1 9M15 28c-3-3-6-3-8-2 2 3 5 4 8 2z"/>',
+  // sleeping moon
+  '<path class="tint" d="M21 4C11 3 4 10 6 19c2 8 12 11 20 5-8 0-12-4-12-10 0-5 3-8 7-10z"/><path d="M21 4C11 3 4 10 6 19c2 8 12 11 20 5-8 0-12-4-12-10 0-5 3-8 7-10zM8.500 15c1 1 2 1 3 0M10 20c1 1 2 1 3 .500M24 10v3M22.500 11.500h3"/>',
+];
+const BUDS = [
+  '<path class="tint" d="M6 21C5 12 13 6 26 7c1 12-7 20-20 14z"/><path d="M4 26c5-7 10-12 17-15"/>',
+  '<path class="tint" d="M16 15c-7-2-7-10-1-11 6 0 7 6 2 11 5-5 12-3 11 3-2 5-9 3-11-2 1 7-3 12-8 9-4-4 1-9 7-10z"/><circle class="ink" cx="16.500" cy="15.500" r="1.800"/>',
+  '<path class="tint" d="M16 27C9 23 7 13 15 5c9 6 10 16 1 22z"/>',
+];
+function mark(l, depth) {
+  const set = depth ? BUDS : HEADS;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 32 32');
+  svg.innerHTML = set[hash(l.id) % set.length];
+  return svg;
+}
+// Draws the lines inside one spurt, measured from where its marks have landed on the page.
+function thread(block) {
+  const svg = block.querySelector('.threads'), box = block.getBoundingClientRect(), at = [];
+  if (!svg || !box.width) return;
+  const out = [];
+  for (const row of block.querySelectorAll('.ln')) {
+    const m = row.querySelector('.dot svg').getBoundingClientRect(), depth = +row.dataset.depth;
+    const x = m.left - box.left + m.width / 2, y = m.top - box.top + m.height / 2;
+    at.length = depth;
+    const p = at[depth - 1];
+    if (p) {
+      // Every branch follows the same wandering stem down from its parent, so they overlap exactly, then drifts out to its thought.
+      const start = p.y + p.r + 2, stem = t => p.x + Math.sin((t - start) / 26) * 2.6, turn = Math.max(start, y - 24), h = hash(row.dataset.id);
+      let d = `M${p.x} ${start}`;
+      for (let t = start + 4; t < turn; t += 4) d += `L${stem(t)} ${t}`;
+      out.push(`<path d="${d}L${stem(turn)} ${turn}C${stem(turn) - 1} ${turn + 13} ${x - m.width / 2 - 9} ${y + 3} ${x - m.width / 2 + 1} ${y + 1}"/>`);
+      if (h % 3 && turn - start > 14) {
+        const t = turn - 5, side = h % 2 ? 1 : -1, lx = stem(t);
+        out.push(`<path class="leaf" d="M${lx} ${t}q${side * 1} -6 ${side * 8} -8q${side * 1} 7 ${side * -8} 8z"/>`);
+      }
+    }
+    at[depth] = { x, y, r: m.height / 2 };
+  }
+  svg.innerHTML = out.join('');
+}
+const rethread = new ResizeObserver(list => { for (const e of list) if (e.target.isConnected) thread(e.target); });
+
+function lineRow({ l, depth }) {
+  const on = editing === l.id;
+  const dot = el('span', { className: 'dot', ariaHidden: 'true', onpointerdown: e => startDrag(e, l.id) }, mark(l, depth));
+  dot.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
+  const row = el('div', { className: 'ln' + (on ? ' on' : '') }, dot, on ? editBox(l) : el('span', { className: 'words', textContent: l.text }));
+  row.dataset.id = l.id; row.dataset.spurt = l.spurt || ''; row.dataset.depth = depth;
   row.style.setProperty('--d', Math.min(depth, 6));
+  row.style.setProperty('--tilt', (hash(l.id) % 5 - 2) * .45 + 'deg');
   if (l.photo) getPhoto(l.photo).then(src => src && row.append(el('img', { src, alt: '' })));
   return row;
 }
 function spurtBlock(s, live) {
-  const all = linesOf(s.id);
-  if (!all.length) return null;
-  const ids = new Set(all.map(l => l.id)), rows = [];
-  const walk = (parent, depth) => { for (const l of all) if ((ids.has(l.parent) ? l.parent : null) === parent) { rows.push(lineRow(l, depth)); walk(l.id, depth + 1); } };
-  walk(null, 0);
-  return el('section', { className: 'spurt' + (live ? ' live' : '') }, el('p', { className: 'caps', textContent: when(s.started) }), rows);
+  const t = tree(s.id);
+  if (!t.length) return null;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'threads'); svg.setAttribute('aria-hidden', 'true');
+  // Spurts take turns with the colors, so neighbors never match.
+  const n = state.spurts.filter(x => x.started < s.started).length % 4 + 1;
+  const block = el('section', { className: 'spurt t' + n + (live ? ' live' : '') }, svg, el('p', { className: 'caps', textContent: when(s.started) }), t.map(lineRow));
+  rethread.observe(block);
+  return block;
 }
 function catchRoom() {
   const out = [], old = state.spurts.filter(s => s.id !== here.spurt).sort((a, b) => a.started - b.started).slice(-20);
@@ -570,9 +851,9 @@ function catchRoom() {
   if (block) out.push(block);
   else if (last) out.push(el('div', { className: 'row again' }, btn('Continue this one', () => { here.spurt = last.id; here.parent = null; touchHere(); render(); drawComposer(); focusLine(); }, 'link')));
   if (pileOpen) {
-    const pile = loose();
-    out.push(el('section', { className: 'spurt live pile' }, el('p', { className: 'caps', textContent: 'Loose pile' }),
-      pile.length ? pile.map(l => lineRow(l, 0)) : el('p', { className: 'muted small', textContent: 'Nothing set aside yet.' })));
+    const pile = tree(null);
+    out.push(el('section', { className: 'spurt live pile t2' }, el('p', { className: 'caps', textContent: 'Loose pile' }),
+      pile.length ? pile.map(lineRow) : el('p', { className: 'muted small', textContent: 'Nothing set aside yet.' })));
   }
   return out;
 }
@@ -597,7 +878,14 @@ $('line').addEventListener('keydown', e => {
   else if (e.key === 'Tab') { e.preventDefault(); if (e.shiftKey) stepOut(); else tuck(); }
   else if (e.key === 'Backspace' && !$('line').value && here.parent) { e.preventDefault(); stepOut(); }
 });
-$('view').addEventListener('click', e => { if (tab === 'catch' && !e.target.closest('button, a, input, textarea')) focusLine(); });
+$('view').addEventListener('click', e => {
+  if (tab !== 'catch' || e.target.closest('button, a, input, textarea, .dot')) return;
+  const row = e.target.closest('.ln');
+  if (!row) { if (editing) endEdit(); else focusLine(); return; }
+  // Put the cursor where the tap landed, when the browser can say where that is.
+  const r = document.caretRangeFromPoint && document.caretRangeFromPoint(e.clientX, e.clientY);
+  startEdit(row.dataset.id, r && r.startContainer.nodeType === 3 && row.contains(r.startContainer) ? r.startOffset : null);
+});
 
 /* ---------- Earlier: the ideas, focus, and put-away lists from before the Catch screen ---------- */
 let tab = 'catch', sub = 'box', drawer = null;
@@ -812,7 +1100,7 @@ function keeping() {
     pick('Start a new spurt after', [[10, '10 min away'], [30, '30 min'], [60, '1 hour'], [180, '3 hours']], prefs.gap, v => { prefs.gap = v; }),
     pick('Shop hours timer', [[false, 'Off'], [true, 'On']], prefs.shop, v => { prefs.shop = v; if (!v && sub === 'shop') sub = 'box'; }),
     el('p', { className: 'caps', textContent: 'The look' }),
-    el('div', { className: 'chips' }, [['plain', 'Plain'], ['garden', 'Garden'], ['october', 'October']].map(([id, label]) => el('button', { type: 'button', className: 'chip',
+    el('div', { className: 'chips' }, [['petal', 'Petal'], ['dusk', 'Dusk'], ['moss', 'Moss']].map(([id, label]) => el('button', { type: 'button', className: 'chip',
       textContent: label, ariaPressed: String(look === id), onclick: () => { document.documentElement.dataset.look = id; localStorage.setItem(KEY + '-look', id); keeping(); } }))),
     el('p', { className: 'caps', textContent: 'Categories, separated by commas' }), drawers,
     el('p', { className: 'caps', style: 'margin-top:24px', textContent: 'A copy for safekeeping' }),
@@ -848,8 +1136,9 @@ function syncSetup() {
 }
 
 /* ---------- Render ---------- */
-function render() {
-  if (dialog.open) return;
+function render(stay) {
+  if (dialog.open || drag) return;
+  if (editing && (tab !== 'catch' || !lineBy(editing))) editing = null;
   const now = shopNow();
   $('eyebrow').textContent = new Date(Date.now() - 4 * 36e5).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
   const catching = tab === 'catch';
@@ -863,9 +1152,11 @@ function render() {
   const view = $('view');
   if (catching) {
     view.className = 'room-catch';
-    view.replaceChildren(...catchRoom().filter(Boolean));
+    const top = view.scrollTop;
+    redrawing = true; view.replaceChildren(...catchRoom().filter(Boolean)); redrawing = false;
+    document.querySelectorAll('.spurt').forEach(thread);
     drawComposer();
-    view.scrollTop = view.scrollHeight;
+    view.scrollTop = editing || stay === true ? top : view.scrollHeight;
     return;
   }
   view.className = 'room-' + sub;
@@ -887,12 +1178,23 @@ document.addEventListener('visibilitychange', () => {
 });
 // Keep the line and its two buttons sitting on top of the keyboard, whatever the keyboard's height.
 const vv = window.visualViewport;
+// Installed on an iPhone, the page can be measured short by the height of the status bar, which leaves a dead strip under
+// the tabs. When the gap to the real screen is only about that big, fill it.
+function fullHeight() {
+  if (!(navigator.standalone || matchMedia('(display-mode: standalone)').matches)) return innerHeight;
+  const tall = innerHeight > innerWidth, long = Math.max(screen.width, screen.height), short = Math.min(screen.width, screen.height);
+  const real = tall ? long : short, gap = real - innerHeight;
+  return gap > 0 && gap <= 64 ? real : innerHeight;
+}
 function fit() {
   if (!vv) return;
-  document.documentElement.style.setProperty('--vh', vv.height + 'px');
-  document.documentElement.classList.toggle('kb', vv.height < innerHeight - 120);
+  const kb = vv.height < innerHeight - 120;
+  document.documentElement.style.setProperty('--vh', (kb ? vv.height : fullHeight()) + 'px');
+  document.documentElement.classList.toggle('kb', kb);
   scrollTo(0, 0);
-  if (tab === 'catch') $('view').scrollTop = $('view').scrollHeight;
+  if (tab !== 'catch' || drag) return;
+  if (editing) { const row = document.querySelector('.ln.on'); if (row) row.scrollIntoView({ block: 'nearest' }); }
+  else $('view').scrollTop = $('view').scrollHeight;
 }
 if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit(); }
 addEventListener('online', syncNow);

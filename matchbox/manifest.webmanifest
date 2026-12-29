@@ -1,6 +1,6 @@
 {
-  "name": "Spark",
-  "short_name": "Spark",
+  "name": "spark",
+  "short_name": "spark",
   "description": "Type first, sort later.",
   "id": "./",
   "start_url": "./",
